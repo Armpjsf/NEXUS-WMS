@@ -3,6 +3,7 @@ import { applyTmsPodToWmsOrders, type ApplyTmsPodResult } from '@/lib/data/order
 import { getSessionUser } from '@/lib/apiAuth';
 import { isManagementRole } from '@/lib/rbac';
 import { AtomicEffectSchemaError, errorMessage } from '@/lib/errors';
+import { timingSafeEqual } from 'node:crypto';
 import {
   verifyWebhookSignature,
   receiveAndApplyInboxEvent,
@@ -33,6 +34,36 @@ function resolveSecretsByKeyId(): Record<string, string> {
   return out;
 }
 
+
+function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
+/**
+ * Org binding: the tenant a webhook may write to is decided by the credential
+ * that authenticated it (key id -> org, or the single shared-secret org), never
+ * by x-org-id / tenant_claim / payload.org_id sent by the caller.
+ */
+function resolveOrgBindings(): { byKeyId: Record<string, string>; defaultOrgId: string } {
+  const byKeyId: Record<string, string> = {};
+  const jsonStr = (process.env.TMS_WEBHOOK_ORG_BINDINGS_JSON || '').trim();
+  if (jsonStr) {
+    try {
+      const parsed = JSON.parse(jsonStr);
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === 'string' && v.trim()) byKeyId[k] = v.trim();
+        }
+      }
+    } catch {
+      // malformed JSON -> no bindings (fails closed below)
+    }
+  }
+  return { byKeyId, defaultOrgId: (process.env.TMS_WEBHOOK_ORG_ID || '').trim() };
+}
+
 /**
  * Webhook endpoint for TMS (ePOD) to notify WMS of delivery updates, per-drop POD completions, and damage incidents.
  * POST /api/webhooks/tms
@@ -49,6 +80,8 @@ export async function POST(request: Request) {
 
     let authorized = false;
     let sessionOrgId: string | undefined;
+    let credentialOrgId: string | undefined;
+    const orgBindings = resolveOrgBindings();
 
     if (sigHeader || tsHeader || keyIdHeader) {
       const secretsByKeyId = resolveSecretsByKeyId();
@@ -66,12 +99,14 @@ export async function POST(request: Request) {
         );
       }
       authorized = true;
+      credentialOrgId = orgBindings.byKeyId[(keyIdHeader || '').trim()] || orgBindings.defaultOrgId || undefined;
     }
 
     if (!authorized && expectedSecret) {
       const cleanBearer = authHeader.startsWith('Bearer ') ? authHeader.substring(7).trim() : authHeader.trim();
-      if (cleanBearer === expectedSecret || secretHeader.trim() === expectedSecret) {
+      if (safeEqual(cleanBearer, expectedSecret) || safeEqual(secretHeader.trim(), expectedSecret)) {
         authorized = true;
+        credentialOrgId = orgBindings.defaultOrgId || undefined;
       }
     }
 
@@ -122,12 +157,37 @@ export async function POST(request: Request) {
       org_id: payloadOrgId,
     } = payload;
 
-    const boundOrgId =
-      sessionOrgId ||
+    const claimedOrgId =
       (request.headers.get('x-org-id') || '').trim() ||
       (typeof parsedBody.tenant_claim === 'string' ? parsedBody.tenant_claim.trim() : '') ||
       (typeof payloadOrgId === 'string' ? payloadOrgId.trim() : '') ||
       undefined;
+
+    let boundOrgId: string | undefined;
+    if (sessionOrgId) {
+      boundOrgId = sessionOrgId;
+    } else if (credentialOrgId) {
+      if (claimedOrgId && claimedOrgId !== credentialOrgId) {
+        return NextResponse.json(
+          { success: false, code: 'ORG_MISMATCH', error: 'Org claim does not match the credential binding' },
+          { status: 403 },
+        );
+      }
+      boundOrgId = credentialOrgId;
+    } else if ((process.env.TMS_WEBHOOK_ALLOW_UNBOUND_ORG || '').trim() === 'true') {
+      // Temporary migration escape hatch: trusts the caller-supplied org. Remove once bindings are configured.
+      console.warn('[WMS Webhook] TMS_WEBHOOK_ALLOW_UNBOUND_ORG=true: trusting caller-supplied org');
+      boundOrgId = claimedOrgId;
+    } else {
+      return NextResponse.json(
+        { success: false, code: 'ORG_BINDING_REQUIRED', error: 'No org binding configured for this credential (set TMS_WEBHOOK_ORG_ID or TMS_WEBHOOK_ORG_BINDINGS_JSON)' },
+        { status: 403 },
+      );
+    }
+
+    if (!boundOrgId) {
+      return NextResponse.json({ success: false, code: 'ORG_REQUIRED', error: 'Missing org scope' }, { status: 400 });
+    }
 
     if (!job_id && !wms_order_no && !Array.isArray(drops)) {
       return NextResponse.json({ error: 'Missing job_id, wms_order_no, or drops' }, { status: 400 });
@@ -175,12 +235,12 @@ export async function POST(request: Request) {
       });
 
     const eventId = parsedBody.event_id || request.headers.get('x-nexus-event-id') || request.headers.get('idempotency-key');
-    const connectionId = parsedBody.connection_id || request.headers.get('x-nexus-connection-id') || `conn-tms-wms-${boundOrgId || 'default'}`;
+    const connectionId = parsedBody.connection_id || request.headers.get('x-nexus-connection-id') || `conn-tms-wms-${boundOrgId}`;
 
     if (eventId) {
       const inboxRes = await receiveAndApplyInboxEvent<ApplyTmsPodResult>({
         connectionId: String(connectionId),
-        tenantId: boundOrgId || 'default',
+        tenantId: boundOrgId,
         eventId: String(eventId),
         aggregateId: String(parsedBody.aggregate_id || safeJobId || wms_order_no || 'trip'),
         aggregateVersion: Number(parsedBody.aggregate_version) || 1,

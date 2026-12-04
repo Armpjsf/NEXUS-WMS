@@ -749,6 +749,7 @@ describe('WMS Codex RV2-01, RV2-02 & RV2-03 Remediation', () => {
     async (mode) => {
       vi.stubEnv('NODE_ENV', 'production');
       vi.stubEnv('TMS_WEBHOOK_SECRET', 'wms-rv4-test-secret');
+      vi.stubEnv('TMS_WEBHOOK_ORG_ID', 'org-alpha');
       sharedDb.enableAtomicWmsRpc = true;
       sharedDb.atomicWmsFault = mode;
       const originalOrder = { id: 'ord-rv4', org_id: 'org-alpha', order_no: 'ORD-RV4', status: 'SHIPPED' };
@@ -782,6 +783,7 @@ describe('WMS Codex RV2-01, RV2-02 & RV2-03 Remediation', () => {
 
   it('RV4-01: webhook fails closed when the database client has no RPC method', async () => {
     vi.stubEnv('TMS_WEBHOOK_SECRET', 'wms-rv4-test-secret');
+    vi.stubEnv('TMS_WEBHOOK_ORG_ID', 'org-alpha');
     const rpc = defaultClient.rpc;
     const originalOrder = { id: 'ord-no-rpc', org_id: 'org-alpha', order_no: 'ORD-NO-RPC', status: 'SHIPPED' };
     sharedDb.outboundOrders.push({ ...originalOrder });
@@ -804,8 +806,44 @@ describe('WMS Codex RV2-01, RV2-02 & RV2-03 Remediation', () => {
     }
   });
 
+  describe('WMS webhook org binding (cross-tenant write guard)', () => {
+    const call = (headers: Record<string, string>, body: Record<string, unknown>) =>
+      tmsWebhookPost(new Request('https://wms.test/api/webhooks/tms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      }));
+    const pod = { payload: { wms_order_no: 'ORD-BIND', status: 'Completed', is_completed: true } };
+
+    it('rejects an org claim that differs from the credential binding (403 ORG_MISMATCH) and mutates nothing', async () => {
+      vi.stubEnv('TMS_WEBHOOK_SECRET', 'bind-secret');
+      vi.stubEnv('TMS_WEBHOOK_ORG_ID', 'org-alpha');
+      sharedDb.outboundOrders.push({ id: 'ord-beta', org_id: 'org-beta', order_no: 'ORD-BIND', status: 'SHIPPED' });
+      const before = JSON.stringify(sharedDb.outboundOrders);
+      for (const [h, b] of [
+        [{ 'x-wms-secret': 'bind-secret', 'x-org-id': 'org-beta' }, pod],
+        [{ 'x-wms-secret': 'bind-secret' }, { ...pod, tenant_claim: 'org-beta' }],
+      ] as const) {
+        const res = await call({ ...h }, { ...b });
+        expect(res.status).toBe(403);
+        expect((await res.json()).code).toBe('ORG_MISMATCH');
+      }
+      expect(JSON.stringify(sharedDb.outboundOrders)).toBe(before);
+    });
+
+    it('fails closed (403 ORG_BINDING_REQUIRED) when no binding is configured, even with a valid secret and org claim', async () => {
+      vi.stubEnv('TMS_WEBHOOK_SECRET', 'bind-secret');
+      vi.stubEnv('TMS_WEBHOOK_ORG_ID', '');
+      vi.stubEnv('TMS_WEBHOOK_ORG_BINDINGS_JSON', '');
+      const res = await call({ 'x-wms-secret': 'bind-secret' }, { ...pod, tenant_claim: 'org-beta' });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe('ORG_BINDING_REQUIRED');
+    });
+  });
+
   it('RV3-01: POST /api/webhooks/tms recovers partial multi-drop POD crash cleanly and fences stale reclaimed worker with 409 lease_lost', async () => {
     vi.stubEnv('TMS_WEBHOOK_SECRET', 'wms-rv3-test-secret');
+    vi.stubEnv('TMS_WEBHOOK_ORG_ID', 'org-alpha');
     sharedDb.enableAtomicWmsRpc = true;
     sharedDb.outboundOrders.push(
       { id: 'ord-w1-id', org_id: 'org-alpha', order_no: 'ORD-W1', status: 'SHIPPED' },

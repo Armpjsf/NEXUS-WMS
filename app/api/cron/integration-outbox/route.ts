@@ -52,6 +52,42 @@ async function resolveTargetForEvent(event: OutboxEventRecord): Promise<{ url?: 
   return { url: check.url };
 }
 
+/**
+ * A dispatch that only succeeded via the outbox retry must still be linked back to the order,
+ * otherwise outbound_orders.tms_job_id stays empty (no tracking, status sync or re-ship guard).
+ * Best-effort: a failure here must never fail the delivery itself (TMS already accepted it).
+ */
+async function linkTmsJobToOrder(event: OutboxEventRecord, bodyText: string): Promise<void> {
+  try {
+    const parsed = bodyText ? JSON.parse(bodyText) : {};
+    const payload = (event.payload || {}) as Record<string, unknown>;
+    const jobId = String(parsed?.job_id ?? payload.job_id ?? '').trim();
+    if (!jobId || !event.aggregateId || !event.tenantId) return;
+    const db = getServiceSupabase();
+    // org-scope-ok: scoped by org_id = event.tenantId
+    const { data: order } = await db
+      .from('outbound_orders')
+      .select('id, tms_job_id, tracking_no')
+      .eq('id', event.aggregateId)
+      .eq('org_id', event.tenantId)
+      .maybeSingle();
+    if (!order || order.tms_job_id) return;
+    await db
+      .from('outbound_orders')
+      .update({
+        tms_job_id: jobId,
+        tms_status: 'New',
+        tms_synced_at: new Date().toISOString(),
+        ...(order.tracking_no ? {} : { tracking_no: jobId }),
+      })
+      .eq('id', event.aggregateId)
+      .eq('org_id', event.tenantId)
+      .is('tms_job_id', null);
+  } catch (err) {
+    console.warn('[outbox] failed to link tms_job_id after dispatch retry:', err instanceof Error ? err.message : err);
+  }
+}
+
 export async function POST(request: Request) {
   if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -92,7 +128,11 @@ export async function POST(request: Request) {
             redirect: 'error',
             signal: AbortSignal.timeout(8000),
           });
-          const errText = res.ok ? undefined : await res.text().catch(() => `HTTP ${res.status}`);
+          const bodyText = await res.text().catch(() => '');
+          const errText = res.ok ? undefined : bodyText || `HTTP ${res.status}`;
+          if (res.ok && event.eventType === 'wms.dispatch.created') {
+            await linkTmsJobToOrder(event, bodyText);
+          }
           return { ok: res.ok, httpStatus: res.status, error: errText };
         },
       },

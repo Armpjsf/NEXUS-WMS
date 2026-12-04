@@ -183,9 +183,15 @@ export function getTmsTrackingUrl(jobId: string): string {
  * Checks if the carrier name represents the internal company delivery fleet (Own Fleet / TMS ePOD).
  * Matches: 'รถขนส่งบริษัท', 'รถคลังจัดส่งเอง', 'Company Fleet', 'FLEET', 'OWN_FLEET', 'จัดส่งเอง'.
  */
+// Known third-party couriers: a name like "บริษัท เคอรี่ เอ็กซ์เพรส จำกัด" contains "บริษัท"
+// but must never be dispatched to the company's own TMS fleet.
+const THIRD_PARTY_COURIER_RE =
+  /flash|kerry|เคอรี่|j&t|jnt|ninja|นินจา|dhl|scg|best\s*express|shopee\s*express|lazada|ไปรษณีย์|thailand\s*post|thaipost|\bems\b|ไปรษณีย์ไทย|nim\s*express|ขนส่งเอกชน|3pl/i;
+
 export function isCompanyFleetCarrier(carrier?: string | null): boolean {
   if (!carrier) return false;
   const c = carrier.trim().toLowerCase();
+  if (THIRD_PARTY_COURIER_RE.test(c)) return false;
   return (
     c.includes('บริษัท') ||
     c.includes('จัดส่งเอง') ||
@@ -366,6 +372,16 @@ export async function createTmsDeliveryJob(order: OutboundOrder & { orgId?: stri
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
       console.error(`[tms] create job failed for ${order.orderNo}: HTTP ${res.status} ${txt}`);
+      if (res.status === 409 && /JOB_ID_CONFLICT/.test(txt)) {
+        // TMS refused to overwrite an existing job (Job_ID already used / in progress).
+        // Retrying can never succeed, so do not queue it; surface it for manual resolution.
+        return {
+          ok: false,
+          error: `JOB_ID_CONFLICT: ${targetJobId} มีอยู่ใน TMS แล้ว (อาจกำลังวิ่งหรือเลขซ้ำ) กรุณาตรวจสอบก่อนส่งซ้ำ`,
+          dispatchState: 'failed',
+          externalEntityLinks,
+        };
+      }
       await enqueueOutboxEvent({
         eventId,
         tenantId: orgKey,
@@ -417,22 +433,29 @@ export async function createTmsDeliveryJob(order: OutboundOrder & { orgId?: stri
       };
     }
 
-    await enqueueOutboxEvent({
-      eventId,
-      tenantId: orgKey,
-      connectionId,
-      aggregateId: order.id || order.orderNo,
-      aggregateVersion: 1,
-      eventType: 'wms.dispatch.created',
-      schemaVersion: '2.0.0',
-      payload: Object.keys(payload).length ? payload : { job_id: targetJobId, wms_order_no: order.orderNo, external_entity_links: externalEntityLinks },
-    });
+    let queuedOutboxEventId: string | undefined;
+    try {
+      await enqueueOutboxEvent({
+        eventId,
+        tenantId: orgKey,
+        connectionId,
+        aggregateId: order.id || order.orderNo,
+        aggregateVersion: 1,
+        eventType: 'wms.dispatch.created',
+        schemaVersion: '2.0.0',
+        payload: Object.keys(payload).length ? payload : { job_id: targetJobId, wms_order_no: order.orderNo, external_entity_links: externalEntityLinks },
+      });
+      queuedOutboxEventId = eventId;
+    } catch (queueErr) {
+      // A DB failure here must not turn an already-shipped order into an unhandled rejection.
+      console.error(`[tms] failed to queue dispatch retry for ${order.orderNo}:`, errorMessage(queueErr));
+    }
 
     return {
       ok: false,
-      error: errMsg,
+      error: queuedOutboxEventId ? errMsg : `${errMsg} (ไม่สามารถบันทึกคิวส่งซ้ำได้ กรุณาส่งเข้า TMS ใหม่ด้วยตนเอง)`,
       dispatchState: 'failed',
-      queuedOutboxEventId: eventId,
+      ...(queuedOutboxEventId ? { queuedOutboxEventId } : {}),
       externalEntityLinks,
     };
   }

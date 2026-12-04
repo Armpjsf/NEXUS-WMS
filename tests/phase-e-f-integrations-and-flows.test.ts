@@ -523,6 +523,7 @@ describe('TASK-E03 & TASK-E04: WMS <-> TMS Dispatch Reconciliation, Per-Drop POD
 
   it('closes only completed Drop 1 without closing Drop 2, rejects stale In Transit, deduplicates RMA, and isolates unknown orders', async () => {
     vi.stubEnv('TMS_WEBHOOK_SECRET', 'wh-secret-v1');
+    vi.stubEnv('TMS_WEBHOOK_ORG_ID', 'org-alpha');
 
     state.outboundOrders.push(
       {

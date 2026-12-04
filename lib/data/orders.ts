@@ -634,7 +634,18 @@ export async function updateOrder(
       typeof (patch as any).requireScanDelivery === 'boolean'
         ? (patch as any).requireScanDelivery
         : undefined;
-    const r = await createTmsDeliveryJob({ ...mapped, orgId, requireScanDelivery });
+    let r: Awaited<ReturnType<typeof createTmsDeliveryJob>>;
+    try {
+      r = await createTmsDeliveryJob({ ...mapped, orgId, requireScanDelivery });
+    } catch (dispatchErr) {
+      // The order is already SHIPPED at this point; never fail the whole update because TMS dispatch threw.
+      console.error(`[tms] dispatch threw for ${mapped.orderNo}:`, dispatchErr);
+      r = {
+        ok: false,
+        error: 'ส่งงานเข้า TMS ไม่สำเร็จ (ระบบขัดข้อง) กรุณาตรวจสอบและส่งใหม่',
+        dispatchState: 'failed',
+      } as Awaited<ReturnType<typeof createTmsDeliveryJob>>;
+    }
     if (r.ok && r.jobId) {
       mapped.tmsJobId = r.jobId;
       mapped.tmsStatus = 'New';
@@ -1154,6 +1165,11 @@ export async function applyTmsPodToWmsOrders(input: {
     total: number;
   }) => {
     const label = target.orderNo || target.orderId || target.tmsJobId || 'UNKNOWN';
+    if (!input.orgId) {
+      // Never resolve orders across tenants: an org scope is mandatory.
+      result.unmappedReviewQueue.push(label);
+      return;
+    }
     if (!input.orgId && !target.orderNo && !target.orderId && !target.tmsJobId) {
       result.unmappedReviewQueue.push(label);
       return;
