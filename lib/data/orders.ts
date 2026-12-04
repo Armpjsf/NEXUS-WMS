@@ -240,6 +240,7 @@ function mapOrder(r: any): OutboundOrder {
     tmsJobId: tmsJobId || undefined,
     tmsStatus: tmsStatus || undefined,
     tmsSyncedAt: r.tms_synced_at || null,
+    tmsDispatchError: r.tms_dispatch_error || undefined,
     destinations,
     qcSignatures,
     pickupName: pickup.name || undefined,
@@ -496,6 +497,26 @@ const STAMP: Record<string, string> = {
   PICKED: 'picked_at', PACKED: 'packed_at', SHIPPED: 'shipped_at', DELIVERED: 'delivered_at',
 };
 
+async function setTmsDispatchError(
+  orgId: string,
+  orderId: string,
+  dispatchError: string | null,
+): Promise<void> {
+  try {
+    const { error } = await getServiceSupabase()
+      .from('outbound_orders')
+      .update({ tms_dispatch_error: dispatchError })
+      .eq('id', orderId)
+      .eq('org_id', orgId);
+    if (error) {
+      // Backward-compatible: ignore missing column before migration runs so shipping never breaks.
+      console.warn('[orders] failed to update tms_dispatch_error (non-fatal):', error.message);
+    }
+  } catch (err) {
+    console.warn('[orders] failed to update tms_dispatch_error (non-fatal):', err instanceof Error ? err.message : err);
+  }
+}
+
 export async function updateOrder(
   id: string,
   patch: Partial<{
@@ -646,9 +667,10 @@ export async function updateOrder(
         dispatchState: 'failed',
       } as Awaited<ReturnType<typeof createTmsDeliveryJob>>;
     }
-    if (r.ok && r.jobId) {
+    if (r.ok && !r.skipped && r.jobId) {
       mapped.tmsJobId = r.jobId;
       mapped.tmsStatus = 'New';
+      mapped.tmsDispatchError = undefined;
       console.log(`[tms] delivery job ${r.jobId} created for order ${mapped.orderNo}`);
       try {
         const updateTmsPayload: Record<string, any> = {
@@ -679,14 +701,22 @@ export async function updateOrder(
             .eq('org_id', orgId);
         }
 
+        await setTmsDispatchError(orgId, id, null);
+
         mapped.tmsJobId = r.jobId;
         mapped.tmsStatus = 'New';
         if (!mapped.trackingNo) mapped.trackingNo = r.jobId;
       } catch (tmsSaveErr) {
         console.warn('[orders] failed to save tms_job_id:', tmsSaveErr);
       }
+    } else if (!r.ok && !r.skipped && r.error) {
+      mapped.tmsDispatchError = r.error;
+      await setTmsDispatchError(orgId, id, r.error);
     } else if (!r.ok || r.skipped) {
       mapped.tmsDispatchError = r.error || 'ส่งงานเข้า TMS ไม่สำเร็จ';
+      if (!r.skipped) {
+        await setTmsDispatchError(orgId, id, mapped.tmsDispatchError);
+      }
     }
   }
 

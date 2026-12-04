@@ -28,6 +28,7 @@ import { triggerHaptic } from '@/lib/voiceAssistant';
 import { getApiUrl } from '@/lib/config';
 import { extractScannedSku } from '@/lib/scan';
 import { errorMessage } from '@/lib/errors';
+import { isCompanyFleetCarrier } from '@/lib/tms-carrier';
 
 type Status = 'NEW' | 'PICKING' | 'PICKED' | 'PACKED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
 
@@ -60,6 +61,7 @@ interface Order {
   deliveryMode?: 'DELIVERY' | 'SELF_PICKUP';
   tmsJobId?: string;
   tmsStatus?: string;
+  tmsDispatchError?: string;
   vehiclePlate?: string;
   driverName?: string;
   vehicleType?: string;
@@ -436,7 +438,7 @@ export default function MobileOrdersPage() {
                     <span className="px-2.5 py-1 rounded-full bg-white text-slate-700 border border-slate-200 font-bold text-[10px] shrink-0 font-sans">
                       TMS: {order.tmsJobId}
                     </span>
-                  ) : (/บริษัท|จัดส่งเอง|fleet/i.test(order.carrier || '') && order.status === 'SHIPPED') ? (
+                  ) : (isCompanyFleetCarrier(order.carrier) && order.status === 'SHIPPED') ? (
                     <button
                       type="button"
                       onClick={() => handleRetryTms(order)}
@@ -445,6 +447,24 @@ export default function MobileOrdersPage() {
                       <span>ส่งเข้า TMS</span>
                     </button>
                   ) : null}
+                </div>
+              )}
+
+              {/* Persistent TMS dispatch error warning */}
+              {order.tmsDispatchError && (
+                <div className="flex items-start justify-between gap-2 text-xs text-rose-800 bg-rose-50/90 border border-rose-200 p-2.5 rounded-2xl">
+                  <span className="font-semibold break-words">
+                    ⚠️ ส่งเข้า TMS ไม่สำเร็จ: {order.tmsDispatchError}
+                  </span>
+                  {isCompanyFleetCarrier(order.carrier) && order.status === 'SHIPPED' && !order.tmsJobId && (
+                    <button
+                      type="button"
+                      onClick={() => handleRetryTms(order)}
+                      className="px-2.5 py-1 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] shrink-0 active:scale-95 transition-transform"
+                    >
+                      ส่งซ้ำเข้า TMS
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1092,7 +1112,7 @@ function MobileDispatchModal({
 }) {
   const isPickup = order.deliveryMode === 'SELF_PICKUP';
   const [carrier, setCarrier] = useState(order.carrier || (carriers[0]?.name || 'Flash Express'));
-  const isFleet = /บริษัท|จัดส่งเอง|fleet/i.test(carrier);
+  const isFleet = isCompanyFleetCarrier(carrier);
 
   const [vehicles, setVehicles] = useState<FleetVehicle[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
@@ -1252,7 +1272,7 @@ function MobileDispatchModal({
             onChange={e => {
               const val = e.target.value;
               setCarrier(val);
-              if (/บริษัท|จัดส่งเอง|fleet/i.test(val) && !trackingNo) {
+              if (isCompanyFleetCarrier(val) && !trackingNo) {
                 setTrackingNo(order.orderNo);
               }
             }}

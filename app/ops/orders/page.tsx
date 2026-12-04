@@ -35,6 +35,7 @@ import CameraScannerModal from '@/components/CameraScannerModal';
 import { exportToExcel } from '@/lib/export/excel';
 import DualSignatureModal, { DeliveryDestination, QCSignatures } from '@/components/orders/DualSignatureModal';
 import { errorMessage } from '@/lib/errors';
+import { isCompanyFleetCarrier } from '@/lib/tms-carrier';
 
 type Status = 'NEW' | 'PICKING' | 'PICKED' | 'PACKED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
 
@@ -85,6 +86,7 @@ interface Order {
   tmsJobId?: string;
   tmsStatus?: string;
   tmsSyncedAt?: string | null;
+  tmsDispatchError?: string;
   branchCode?: string;
   destinations?: DeliveryDestination[];
   qcSignatures?: QCSignatures;
@@ -306,7 +308,7 @@ export default function OrdersPage() {
       return `${tmsAppBaseUrl}/track/${encodeURIComponent(tmsJobId)}`;
     }
     if (!carrierName || !trackingNo) return null;
-    if (tmsAppBaseUrl && (trackingNo.startsWith('JOB-') || carrierName.includes('บริษัท') || carrierName.includes('OWN_FLEET'))) {
+    if (tmsAppBaseUrl && (trackingNo.startsWith('JOB-') || isCompanyFleetCarrier(carrierName))) {
       return `${tmsAppBaseUrl}/track/${encodeURIComponent(trackingNo.trim())}`;
     }
     const c = carriers.find(
@@ -645,6 +647,14 @@ export default function OrdersPage() {
                                   {o.tmsStatus}
                                 </span>
                               )}
+                            </span>
+                          )}
+                          {o.tmsDispatchError && (
+                            <span
+                              className="text-rose-800 font-bold ml-2 inline-flex items-center gap-1 bg-rose-500/12 px-2.5 py-0.5 rounded-full text-xs border border-rose-500/30"
+                              title={`ส่งเข้า TMS ไม่สำเร็จ: ${o.tmsDispatchError}`}
+                            >
+                              <span>⚠️ ส่งเข้า TMS ไม่สำเร็จ: {o.tmsDispatchError}</span>
                             </span>
                           )}
                           {o.podNote && o.podNote.includes('⚠️') && (
@@ -1001,11 +1011,7 @@ function DispatchModal({
       .catch(() => {});
   }, [order.vehiclePlate]);
 
-  const isCompanyFleet =
-    carrier.includes('บริษัท') ||
-    carrier.includes('จัดส่งเอง') ||
-    carrier.toLowerCase().includes('fleet') ||
-    carrier === 'OWN_FLEET';
+  const isCompanyFleet = isCompanyFleetCarrier(carrier);
 
   const selectedCarrierObj = carriers.find((c) => c.name === carrier);
   const previewUrl =
@@ -1429,11 +1435,7 @@ function CreateOrderModal({
         typeof window !== 'undefined'
           ? new URLSearchParams(window.location.search).get('branchId') || defaultBranch
           : defaultBranch;
-      const isCompanyFleet =
-        carrier.includes('บริษัท') ||
-        carrier.includes('จัดส่งเอง') ||
-        carrier.toLowerCase().includes('fleet') ||
-        carrier === 'OWN_FLEET';
+      const isCompanyFleet = isCompanyFleetCarrier(carrier);
 
       const finalDestinations = multiDrop
         ? destinations.filter((d) => d.address.trim() || d.name.trim())
@@ -1477,11 +1479,7 @@ function CreateOrderModal({
     }
   };
 
-  const isCompanyFleet =
-    carrier.includes('บริษัท') ||
-    carrier.includes('จัดส่งเอง') ||
-    carrier.toLowerCase().includes('fleet') ||
-    carrier === 'OWN_FLEET';
+  const isCompanyFleet = isCompanyFleetCarrier(carrier);
 
   return (
     <motion.div

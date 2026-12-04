@@ -8,6 +8,7 @@ import CameraScannerModal from '@/components/CameraScannerModal';
 import SignatureModal from '@/components/SignatureModal';
 import { getApiUrl } from '@/lib/config';
 import { errorMessage } from '@/lib/errors';
+import { isCompanyFleetCarrier } from '@/lib/tms-carrier';
 
 interface Item { sku: string; name: string; qty: number; drop: number; scanned?: boolean; override?: boolean }
 interface Drop { name: string; phone: string; address: string; lat?: number | null; lng?: number | null }
@@ -68,7 +69,7 @@ export default function MobileDispatchPage() {
       ]);
       const cs: Carrier[] = rc.carriers || [];
       setCarriers(cs);
-      const def = cs.find(c => c.isDefault) || cs.find(c => /บริษัท|จัดส่งเอง|fleet/i.test(c.name)) || cs[0];
+      const def = cs.find(c => c.isDefault) || cs.find(c => isCompanyFleetCarrier(c.name)) || cs[0];
       if (def) setCarrier(def.name);
       setVehicles(rv.vehicles || []);
       setCustomerOpts((rcu.customers || [])
@@ -109,7 +110,7 @@ export default function MobileDispatchPage() {
     } catch { /* ignore quota/private-mode */ }
   }, [items, drops, customer, vehicleId, activeDrop, customerStaffSig, checkerSig]);
 
-  const isFleet = /บริษัท|จัดส่งเอง|fleet/i.test(carrier);
+  const isFleet = isCompanyFleetCarrier(carrier);
   const selectedVehicle = vehicles.find(v => v.id === vehicleId);
   const totalQty = items.reduce((s, i) => s + i.qty, 0);
 

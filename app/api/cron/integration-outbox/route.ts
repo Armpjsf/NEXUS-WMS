@@ -72,17 +72,30 @@ async function linkTmsJobToOrder(event: OutboxEventRecord, bodyText: string): Pr
       .eq('org_id', event.tenantId)
       .maybeSingle();
     if (!order || order.tms_job_id) return;
-    await db
+    const baseUpdate = {
+      tms_job_id: jobId,
+      tms_status: 'New',
+      tms_synced_at: new Date().toISOString(),
+      ...(order.tracking_no ? {} : { tracking_no: jobId }),
+    };
+    const { error: upErr } = await db
       .from('outbound_orders')
       .update({
-        tms_job_id: jobId,
-        tms_status: 'New',
-        tms_synced_at: new Date().toISOString(),
-        ...(order.tracking_no ? {} : { tracking_no: jobId }),
+        ...baseUpdate,
+        tms_dispatch_error: null,
       })
       .eq('id', event.aggregateId)
       .eq('org_id', event.tenantId)
       .is('tms_job_id', null);
+    if (upErr) {
+      console.warn('[outbox] writeback with tms_dispatch_error failed, retrying without it:', upErr.message);
+      await db
+        .from('outbound_orders')
+        .update(baseUpdate)
+        .eq('id', event.aggregateId)
+        .eq('org_id', event.tenantId)
+        .is('tms_job_id', null);
+    }
   } catch (err) {
     console.warn('[outbox] failed to link tms_job_id after dispatch retry:', err instanceof Error ? err.message : err);
   }

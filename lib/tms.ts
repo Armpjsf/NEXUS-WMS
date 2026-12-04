@@ -81,10 +81,29 @@ export interface TmsResult {
   externalEntityLinks?: ExternalOrderJobLink[];
 }
 
-function getConnectionIdForTenant(orgId?: string): string {
+export function resolveTmsConnectionId(orgId?: string | null): string {
+  const normalizedOrgId = (orgId || '').trim();
+  const rawMap = (process.env.NEXUS_CONNECTION_IDS_JSON || '').trim();
+  if (rawMap && normalizedOrgId) {
+    try {
+      const parsed: unknown = JSON.parse(rawMap);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        if (Object.prototype.hasOwnProperty.call(record, normalizedOrgId)) {
+          const val = record[normalizedOrgId];
+          if (typeof val === 'string' && val.trim().length > 0) {
+            return val.trim();
+          }
+        }
+      }
+    } catch {
+      /* malformed NEXUS_CONNECTION_IDS_JSON — fall through to NEXUS_CONNECTION_ID */
+    }
+  }
+
   const configured = (process.env.NEXUS_CONNECTION_ID || '').trim();
   if (configured) return configured;
-  return `conn-wms-tms-${(orgId || 'default').trim() || 'default'}`;
+  return `conn-wms-tms-${normalizedOrgId || 'default'}`;
 }
 
 function buildDispatchHeaders(rawBody: string, eventId: string, connectionId: string): Record<string, string> {
@@ -179,26 +198,8 @@ export function getTmsTrackingUrl(jobId: string): string {
   return `${base}/track/${encodeURIComponent(jobId)}`;
 }
 
-/**
- * Checks if the carrier name represents the internal company delivery fleet (Own Fleet / TMS ePOD).
- * Matches: 'รถขนส่งบริษัท', 'รถคลังจัดส่งเอง', 'Company Fleet', 'FLEET', 'OWN_FLEET', 'จัดส่งเอง'.
- */
-// Known third-party couriers: a name like "บริษัท เคอรี่ เอ็กซ์เพรส จำกัด" contains "บริษัท"
-// but must never be dispatched to the company's own TMS fleet.
-const THIRD_PARTY_COURIER_RE =
-  /flash|kerry|เคอรี่|j&t|jnt|ninja|นินจา|dhl|scg|best\s*express|shopee\s*express|lazada|ไปรษณีย์|thailand\s*post|thaipost|\bems\b|ไปรษณีย์ไทย|nim\s*express|ขนส่งเอกชน|3pl/i;
-
-export function isCompanyFleetCarrier(carrier?: string | null): boolean {
-  if (!carrier) return false;
-  const c = carrier.trim().toLowerCase();
-  if (THIRD_PARTY_COURIER_RE.test(c)) return false;
-  return (
-    c.includes('บริษัท') ||
-    c.includes('จัดส่งเอง') ||
-    c.includes('fleet') ||
-    c === 'own_fleet'
-  );
-}
+import { isCompanyFleetCarrier } from './tms-carrier';
+export { isCompanyFleetCarrier };
 
 // Create a TMS delivery job for a shipped WMS order. Never throws.
 export async function createTmsDeliveryJob(order: OutboundOrder & { orgId?: string; requireScanDelivery?: boolean }): Promise<TmsResult> {
@@ -227,7 +228,7 @@ export async function createTmsDeliveryJob(order: OutboundOrder & { orgId?: stri
     ? order.orderNo.replace(/^ORD-/, 'JOB-')
     : (order.orderNo.startsWith('JOB-') ? order.orderNo : `JOB-${order.orderNo}`);
   const orgKey = String(tenantOrgId || 'default').trim() || 'default';
-  const connectionId = getConnectionIdForTenant(orgKey);
+  const connectionId = resolveTmsConnectionId(orgKey);
   const eventId = `wms-dispatch:${orgKey}:${order.id || order.orderNo}`;
   const externalEntityLinks: ExternalOrderJobLink[] =
     Array.isArray(order.destinations) && order.destinations.length > 0
@@ -485,7 +486,7 @@ export async function createTmsConsolidatedTripJob(params: {
   }
 
   const orgKey = String(tenantOrgId || 'default').trim() || 'default';
-  const connectionId = getConnectionIdForTenant(orgKey);
+  const connectionId = resolveTmsConnectionId(orgKey);
   const eventId = `wms-trip-dispatch:${orgKey}:${params.tripId}`;
   const externalEntityLinks: ExternalOrderJobLink[] = params.orders.map((o, idx) => ({
     wms_order_id: o.id,

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { isCompanyFleetCarrier } from '@/lib/tms';
+import { isCompanyFleetCarrier as isCompanyFleetCarrierClient } from '@/lib/tms-carrier';
 
 describe('isCompanyFleetCarrier', () => {
   it.each([
@@ -22,4 +23,8 @@ describe('isCompanyFleetCarrier', () => {
     null,
     undefined,
   ])('rejects third-party/empty carrier %s', (c) => expect(isCompanyFleetCarrier(c as any)).toBe(false));
+
+  it('exports the exact same function from lib/tms-carrier and lib/tms', () => {
+    expect(isCompanyFleetCarrier).toBe(isCompanyFleetCarrierClient);
+  });
 });
