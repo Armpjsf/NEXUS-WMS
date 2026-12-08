@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { errorMessage } from '@/lib/errors';
 import { LineOaSettingsCard } from '@/components/admin/LineOaSettingsCard';
+import { normalizePortableCompanyProfile } from '@/lib/companyProfilePortable';
 
 const PLANS = ['FREE', 'PRO', 'ENTERPRISE'];
 const BRAND_SWATCHES = ['#0ea5e9', '#6366f1', '#0d9488', '#e11d48', '#d97706', '#0f172a'];
@@ -77,14 +78,6 @@ const INITIAL_FORM: OrgFormState = {
 };
 
 type UploadTarget = 'brandingLogo' | 'documentLogo' | 'signatureUrl' | 'stampUrl';
-
-function pickStr(obj: Record<string, any> | undefined, ...keys: string[]): string | undefined {
-  if (!obj) return undefined;
-  for (const k of keys) {
-    if (typeof obj[k] === 'string') return obj[k];
-  }
-  return undefined;
-}
 
 export default function OrganizationPage() {
   const [form, setForm] = useState<OrgFormState>(INITIAL_FORM);
@@ -254,46 +247,40 @@ export default function OrganizationPage() {
     if (!file) return;
     try {
       const text = await file.text();
-      const raw = JSON.parse(text) as Record<string, any>;
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        throw new Error('โครงสร้างไฟล์ JSON ไม่ถูกต้อง');
+      const result = normalizePortableCompanyProfile(JSON.parse(text), 'wms');
+      if (!result) {
+        throw new Error('ไม่พบข้อมูลโปรไฟล์บริษัทในไฟล์ JSON (รองรับไฟล์ Export จาก HR / WMS / TMS)');
       }
-
-      const brand = (raw.brand && typeof raw.brand === 'object' ? raw.brand : raw) as Record<string, any>;
-      const legal = (raw.legal && typeof raw.legal === 'object' ? raw.legal : raw) as Record<string, any>;
-      const bank = (raw.bank && typeof raw.bank === 'object' ? raw.bank : raw) as Record<string, any>;
-      const signatory = (raw.signatory && typeof raw.signatory === 'object' ? raw.signatory : raw) as Record<string, any>;
-
-      const importedTaxId = pickStr(legal, 'taxId', 'tax_id');
-      if (importedTaxId && importedTaxId.trim() !== '' && !/^\d{13}$/.test(importedTaxId.trim())) {
-        throw new Error('เลขประจำตัวผู้เสียภาษีในไฟล์ JSON ต้องเป็นตัวเลข 13 หลัก');
-      }
+      const p = result.profile;
 
       setForm((prev) => ({
         ...prev,
-        name: pickStr(brand, 'name', 'orgName', 'org_name') ?? prev.name,
-        brandingLogo: pickStr(brand, 'brandingLogo', 'branding_logo', 'logoUrl', 'logo_url') ?? prev.brandingLogo,
-        documentLogo: pickStr(brand, 'documentLogo', 'document_logo') ?? prev.documentLogo,
-        brandingColor: pickStr(brand, 'brandingColor', 'branding_color', 'primaryColor', 'primary_color') ?? prev.brandingColor,
-        accentColor: pickStr(brand, 'accentColor', 'accent_color') ?? prev.accentColor,
-        legalName: pickStr(legal, 'legalName', 'legal_name', 'company_name', 'companyName') ?? prev.legalName,
-        legalNameEn: pickStr(legal, 'legalNameEn', 'legal_name_en', 'company_name_en', 'nameEn') ?? prev.legalNameEn,
-        taxId: importedTaxId ?? prev.taxId,
-        taxBranchCode: pickStr(legal, 'taxBranchCode', 'tax_branch_code', 'branchCode', 'branch_code') ?? prev.taxBranchCode,
-        address: pickStr(legal, 'address') ?? prev.address,
-        phone: pickStr(legal, 'phone') ?? prev.phone,
-        email: pickStr(legal, 'email') ?? prev.email,
-        website: pickStr(legal, 'website') ?? prev.website,
-        bankName: pickStr(bank, 'bankName', 'bank_name') ?? prev.bankName,
-        bankAccountNo: pickStr(bank, 'bankAccountNo', 'bank_account_no') ?? prev.bankAccountNo,
-        bankAccountName: pickStr(bank, 'bankAccountName', 'bank_account_name') ?? prev.bankAccountName,
-        signatoryName: pickStr(signatory, 'signatoryName', 'signatory_name') ?? prev.signatoryName,
-        signatoryTitle: pickStr(signatory, 'signatoryTitle', 'signatory_title') ?? prev.signatoryTitle,
-        signatureUrl: pickStr(signatory, 'signatureUrl', 'signature_url') ?? prev.signatureUrl,
-        stampUrl: pickStr(signatory, 'stampUrl', 'stamp_url') ?? prev.stampUrl,
-        docFooterNote: pickStr(signatory, 'docFooterNote', 'doc_footer_note') ?? prev.docFooterNote,
+        name: p.displayName ?? prev.name,
+        brandingLogo: p.logoUrl ?? prev.brandingLogo,
+        documentLogo: p.documentLogoUrl ?? prev.documentLogo,
+        brandingColor: p.primaryColor ?? prev.brandingColor,
+        accentColor: p.accentColor ?? prev.accentColor,
+        legalName: p.legalName ?? prev.legalName,
+        legalNameEn: p.legalNameEn ?? prev.legalNameEn,
+        taxId: p.taxId ?? prev.taxId,
+        taxBranchCode: p.taxBranchCode ?? prev.taxBranchCode,
+        address: p.address ?? prev.address,
+        phone: p.phone ?? prev.phone,
+        email: p.email ?? prev.email,
+        website: p.website ?? prev.website,
+        bankName: p.bankName ?? prev.bankName,
+        bankAccountNo: p.bankAccountNo ?? prev.bankAccountNo,
+        bankAccountName: p.bankAccountName ?? prev.bankAccountName,
+        signatoryName: p.signatoryName ?? prev.signatoryName,
+        signatoryTitle: p.signatoryTitle ?? prev.signatoryTitle,
+        signatureUrl: p.signatureUrl ?? prev.signatureUrl,
+        stampUrl: p.stampUrl ?? prev.stampUrl,
+        docFooterNote: p.docFooterNote ?? prev.docFooterNote,
       }));
-      toast.success('นำเข้าข้อมูล JSON แล้ว — ตรวจสอบและกด "บันทึก" เพื่ออัปเดต');
+      const skipped = result.skippedAssets.length
+        ? ` (ข้ามรูปที่ใช้ได้เฉพาะระบบต้นทาง ${result.skippedAssets.length} รายการ — อัปโหลดใหม่ในหน้านี้)`
+        : '';
+      toast.success(`นำเข้าข้อมูล JSON แล้ว — ตรวจสอบและกด "บันทึก" เพื่ออัปเดต${skipped}`);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
