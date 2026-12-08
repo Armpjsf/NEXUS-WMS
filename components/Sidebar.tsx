@@ -338,7 +338,7 @@ export default function Sidebar() {
                 <img
                   src={org.brandingLogo || '/nexus-icon.png'}
                   className="h-7 w-7 object-contain drop-shadow"
-                  alt="NEXUS WMS"
+                  alt={org.name || 'NEXUS WMS'}
                 />
               </div>
 
@@ -346,11 +346,11 @@ export default function Sidebar() {
                 <div className="min-w-0 flex-1">
                   <span
                     className={cn(
-                      'font-headline text-sm font-extrabold tracking-wider uppercase leading-none block',
+                      'font-headline text-sm font-extrabold tracking-wider uppercase leading-none block truncate',
                       isHybrid ? 'text-white' : 'text-accent-gold'
                     )}
                   >
-                    NEXUS WMS
+                    {org.name || 'NEXUS WMS'}
                   </span>
                   <span
                     className={cn(

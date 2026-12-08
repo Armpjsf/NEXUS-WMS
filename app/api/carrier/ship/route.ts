@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { dispatchCarrierShipment, CarrierCode } from '@/lib/carrier/carrierGateway';
 import { getCurrentOrgId } from '@/lib/orgContext';
+import { getOrg } from '@/lib/data/org';
 import { recordEnterpriseAudit } from '@/lib/auditTrailEnterprise';
 import { errorMessage } from '@/lib/errors';
 
@@ -9,6 +10,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request) {
   try {
     const orgId = await getCurrentOrgId();
+    const org = await getOrg(orgId).catch(() => null);
     const body = await request.json();
     const {
       orderId,
@@ -31,7 +33,12 @@ export async function POST(request: Request) {
       recipientAddress: recipientAddress || 'กรุงเทพมหานคร',
       packageWeightKg,
       itemCount,
-      codAmount
+      codAmount,
+      sender: {
+        name: org?.legalName || org?.name || 'NEXUS WMS',
+        phone: org?.phone || '',
+        address: org?.address || '',
+      },
     });
 
     await recordEnterpriseAudit({

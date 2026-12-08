@@ -106,8 +106,9 @@ export default async function proxy(req: NextRequest, event: any) {
     }
     // Public: NextAuth, cron (own secret), self-service onboarding (signup), and ERP
     // endpoints (each /api/erp route authenticates via lib/erpAuth: session or x-api-key).
-    // /api/wcs/callback and /api/webhooks/tms are external webhooks — they authenticate
-    // with their own secrets (no session), so they must bypass the session gate.
+    // /api/wcs/callback, /api/webhooks/tms, and /api/line/webhook/* are external
+    // webhooks — they authenticate with their own secrets/signatures (no session),
+    // so they must bypass the session gate.
     if (
       pathname.startsWith('/api/auth') ||
       pathname.startsWith('/api/cron') ||
@@ -116,6 +117,7 @@ export default async function proxy(req: NextRequest, event: any) {
       pathname.startsWith('/api/erp') ||
       pathname.startsWith('/api/wcs/callback') ||
       pathname.startsWith('/api/webhooks/tms') ||
+      pathname.startsWith('/api/line/webhook') ||
       pathname === '/api/health'
     ) {
       return NextResponse.next();

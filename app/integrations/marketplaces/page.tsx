@@ -709,9 +709,9 @@ export default function MarketplaceIntegrationsPage() {
                 <div className="pt-3 border-t border-slate-200/70">
                   <span className="text-[10px] text-slate-500 font-bold block mb-1">Webhook Callback URL:</span>
                   <div className="flex items-center justify-between gap-1 bg-slate-50 border border-slate-200/80 p-2 rounded-xl text-[10px] font-mono text-slate-700 truncate">
-                    <span className="truncate">https://wms-360-pro.vercel.app/api/webhooks/shopee</span>
+                    <span className="truncate" suppressHydrationWarning>{`${typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/shopee`}</span>
                     <button
-                      onClick={() => handleCopyWebhook('https://wms-360-pro.vercel.app/api/webhooks/shopee')}
+                      onClick={() => handleCopyWebhook(`${typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/shopee`)}
                       className="text-slate-500 hover:text-slate-900 p-1 shrink-0"
                     >
                       <Copy className="w-3.5 h-3.5" />
@@ -770,9 +770,9 @@ export default function MarketplaceIntegrationsPage() {
                 <div className="pt-3 border-t border-slate-200/70">
                   <span className="text-[10px] text-slate-500 font-bold block mb-1">Webhook Callback URL:</span>
                   <div className="flex items-center justify-between gap-1 bg-slate-50 border border-slate-200/80 p-2 rounded-xl text-[10px] font-mono text-slate-700 truncate">
-                    <span className="truncate">https://wms-360-pro.vercel.app/api/webhooks/tiktok</span>
+                    <span className="truncate" suppressHydrationWarning>{`${typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/tiktok`}</span>
                     <button
-                      onClick={() => handleCopyWebhook('https://wms-360-pro.vercel.app/api/webhooks/tiktok')}
+                      onClick={() => handleCopyWebhook(`${typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/tiktok`)}
                       className="text-slate-500 hover:text-slate-900 p-1 shrink-0"
                     >
                       <Copy className="w-3.5 h-3.5" />
@@ -831,9 +831,9 @@ export default function MarketplaceIntegrationsPage() {
                 <div className="pt-3 border-t border-slate-200/70">
                   <span className="text-[10px] text-slate-500 font-bold block mb-1">Webhook Callback URL:</span>
                   <div className="flex items-center justify-between gap-1 bg-slate-50 border border-slate-200/80 p-2 rounded-xl text-[10px] font-mono text-slate-700 truncate">
-                    <span className="truncate">https://wms-360-pro.vercel.app/api/webhooks/lazada</span>
+                    <span className="truncate" suppressHydrationWarning>{`${typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/lazada`}</span>
                     <button
-                      onClick={() => handleCopyWebhook('https://wms-360-pro.vercel.app/api/webhooks/lazada')}
+                      onClick={() => handleCopyWebhook(`${typeof window !== 'undefined' ? window.location.origin : ''}/api/webhooks/lazada`)}
                       className="text-slate-500 hover:text-slate-900 p-1 shrink-0"
                     >
                       <Copy className="w-3.5 h-3.5" />

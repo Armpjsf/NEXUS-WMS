@@ -47,12 +47,6 @@ export function mapCustomer(r: any): Customer {
   };
 }
 
-const FALLBACK_CUSTOMERS: Customer[] = [
-  { id: 'cus-1', orgId: '', code: 'CUS-001', name: 'บริษัท สรรพสินค้าเซ็นทรัล จำกัด (สาขาลาดพร้าว)', taxId: '0105523004456', branchNumber: '00001', phone: '02-793-7000', email: 'po@central.co.th', address: '1693 ถ.พหลโยธิน แขวงจตุจักร เขตจตุจักร กรุงเทพฯ 10900', postalCode: '10900', defaultCarrier: 'Flash Express', contactPerson: 'คุณธนากร พัฒนกิจ', paymentTerm: 'CREDIT_30', notes: 'ส่งที่ช่องรับสินค้า ชั้น B1', status: 'ACTIVE', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
-  { id: 'cus-2', orgId: '', code: 'CUS-002', name: 'บริษัท บิ๊กซี ซูเปอร์เซ็นเตอร์ จำกัด (มหาชน) สาขารัชดา', taxId: '0107536000220', branchNumber: '00002', phone: '02-250-4888', email: 'dc@bigc.co.th', address: '125 ถ.รัชดาภิเษก แขวงดินแดง เขตดินแดง กรุงเทพฯ 10400', postalCode: '10400', defaultCarrier: 'Kerry Express (KEX)', contactPerson: 'คุณเมธี เจริญรัตน์', paymentTerm: 'CREDIT_45', notes: 'ส่งพร้อมเอกสารตรวจรับ 3 ชุด', status: 'ACTIVE', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
-  { id: 'cus-3', orgId: '', code: 'CUS-003', name: 'คุณสมชาย ใจดี (ลูกค้าขายส่งออนไลน์)', taxId: '', branchNumber: '00000', phone: '081-234-5678', email: 'somchai.shop@gmail.com', address: '123/45 หมู่บ้านสุขสันต์ ซอย 9 แขวงบางเขน เขตสายไหม กรุงเทพมหานคร 10220', postalCode: '10220', defaultCarrier: 'ไปรษณีย์ไทย (EMS)', contactPerson: 'คุณสมชาย ใจดี', paymentTerm: 'CASH', notes: 'ระวังแตก / กรุณาโทรแจ้งก่อนส่ง', status: 'ACTIVE', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
-];
-
 export async function getCustomers(search?: string): Promise<Customer[]> {
   const orgId = await getCurrentOrgId();
   let q = supabase
@@ -68,7 +62,8 @@ export async function getCustomers(search?: string): Promise<Customer[]> {
 
   const { data, error } = await q;
   if (error) {
-    return FALLBACK_CUSTOMERS;
+    console.warn('[customers] list error:', error.message);
+    return [];
   }
   return (data || []).map(mapCustomer);
 }

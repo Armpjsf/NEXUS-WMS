@@ -23,37 +23,34 @@ function ThermalLabelsContent() {
   const searchParams = useSearchParams();
   const [labelType, setLabelType] = useState<LabelType>('SHIPPING_100x150');
 
-  // Shipping Label Form Data
-  const [orgName, setOrgName] = useState('Nexus WMS');
+  // Shipping Label Form Data (defaults neutral; hydrated from /api/org and URL params)
+  const [orgName, setOrgName] = useState('NEXUS WMS');
   const [carrier, setCarrier] = useState('Flash Express');
-  const [trackingNo, setTrackingNo] = useState('TH0123456789A');
-  const [orderNo, setOrderNo] = useState('ORD-2026-9876');
-  const [senderName, setSenderName] = useState('คลังสินค้า Nexus WMS (ศูนย์กระจายสินค้าหลัก)');
-  const [senderPhone, setSenderPhone] = useState('02-999-8888');
-  const [senderAddress, setSenderAddress] = useState('88/8 หมู่ 5 ถ.พหลโยธิน คลองหนึ่ง คลองหลวง ปทุมธานี 12120');
+  const [trackingNo, setTrackingNo] = useState('');
+  const [orderNo, setOrderNo] = useState('');
+  const [senderName, setSenderName] = useState('');
+  const [senderPhone, setSenderPhone] = useState('');
+  const [senderAddress, setSenderAddress] = useState('');
 
-  const [recipientName, setRecipientName] = useState('คุณสมชาย ใจดี');
-  const [recipientPhone, setRecipientPhone] = useState('081-234-5678');
-  const [recipientAddress, setRecipientAddress] = useState('123/45 หมู่บ้านสุขสันต์ ซอย 9 แขวงบางเขน เขตสายไหม กรุงเทพมหานคร 10220');
-  const [postalCode, setPostalCode] = useState('10220');
+  const [recipientName, setRecipientName] = useState('');
+  const [recipientPhone, setRecipientPhone] = useState('');
+  const [recipientAddress, setRecipientAddress] = useState('');
+  const [postalCode, setPostalCode] = useState('');
 
   const [codAmount, setCodAmount] = useState('0');
-  const [notes, setNotes] = useState('ระวังแตก / กรุณาโทรแจ้งก่อนส่ง');
-  const [items] = useState([
-    { name: 'สินค้าตัวอย่าง A (SKU-001)', qty: 2 },
-    { name: 'สินค้าตัวอย่าง B (SKU-002)', qty: 1 },
-  ]);
+  const [notes, setNotes] = useState('');
+  const [items] = useState<Array<{ name: string; qty: number }>>([]);
 
   // Shelf Label Data
-  const [shelfLocation, setShelfLocation] = useState('A-01-02-B');
-  const [shelfZone, setShelfZone] = useState('Zone A (Fast Moving)');
-  const [shelfDesc, setShelfDesc] = useState('ชั้นวางสินค้าชิ้นเล็ก ด้านหน้าคลัง');
+  const [shelfLocation, setShelfLocation] = useState('');
+  const [shelfZone, setShelfZone] = useState('');
+  const [shelfDesc, setShelfDesc] = useState('');
 
   // Product Label Data
-  const [productSku, setProductSku] = useState('SKU-PRD-8899');
-  const [productName, setProductName] = useState('กล่องพัสดุ เบอร์ 0 (11x17x6 cm)');
-  const [productPrice, setProductPrice] = useState('120');
-  const [productUnit, setProductUnit] = useState('แพ็ก');
+  const [productSku, setProductSku] = useState('');
+  const [productName, setProductName] = useState('');
+  const [productPrice, setProductPrice] = useState('0');
+  const [productUnit, setProductUnit] = useState('ชิ้น');
 
   useEffect(() => {
     const typeParam = searchParams.get('type') as LabelType | null;
@@ -84,14 +81,12 @@ function ThermalLabelsContent() {
     fetch('/api/org', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((dOrg) => {
-        if (dOrg?.name) {
-          setOrgName(dOrg.name);
-          setSenderName((prev) =>
-            prev === 'คลังสินค้า Nexus WMS (ศูนย์กระจายสินค้าหลัก)'
-              ? `คลังสินค้า ${dOrg.name} (ศูนย์กระจายสินค้าหลัก)`
-              : prev
-          );
-        }
+        if (!dOrg) return;
+        if (dOrg.name) setOrgName(dOrg.name);
+        const resolvedSender = dOrg.legalName || dOrg.name || '';
+        if (resolvedSender) setSenderName((prev) => prev || resolvedSender);
+        if (dOrg.phone) setSenderPhone((prev) => prev || dOrg.phone);
+        if (dOrg.address) setSenderAddress((prev) => prev || dOrg.address);
       })
       .catch(() => {});
   }, []);
@@ -404,26 +399,30 @@ function ThermalLabelsContent() {
                   <div className="border-b-2 border-black pb-2 flex items-center justify-between">
                     <div>
                       <div className="text-2xl font-black tracking-tighter uppercase">{carrier}</div>
-                      <div className="text-[11px] font-mono font-bold">Ref: {orderNo}</div>
+                      <div className="text-[11px] font-mono font-bold">Ref: {orderNo || '-'}</div>
                     </div>
                     <div className="text-right">
                       <div className="text-2xl font-black font-mono border-2 border-black px-2 py-0.5 rounded">
-                        {postalCode}
+                        {postalCode || '-----'}
                       </div>
                     </div>
                   </div>
 
                   {/* Tracking Barcode */}
-                  <div className="py-2 text-center border-b-2 border-black flex flex-col items-center justify-center">
-                    <Barcode
-                      value={trackingNo}
-                      width={1.7}
-                      height={48}
-                      fontSize={13}
-                      margin={2}
-                      displayValue={true}
-                      font="monospace"
-                    />
+                  <div className="py-2 text-center border-b-2 border-black flex flex-col items-center justify-center min-h-[76px]">
+                    {trackingNo.trim() ? (
+                      <Barcode
+                        value={trackingNo}
+                        width={1.7}
+                        height={48}
+                        fontSize={13}
+                        margin={2}
+                        displayValue={true}
+                        font="monospace"
+                      />
+                    ) : (
+                      <span className="text-[11px] font-mono text-neutral-400">ระบุเลขพัสดุ (Tracking No)</span>
+                    )}
                   </div>
 
                   {/* Recipient & Sender Box */}
@@ -431,14 +430,18 @@ function ThermalLabelsContent() {
                     {/* Recipient (Major) */}
                     <div className="col-span-8 pr-2 border-r border-black">
                       <div className="text-[10px] font-bold uppercase tracking-wider">ผู้รับ (To):</div>
-                      <div className="font-black text-sm">{recipientName}</div>
-                      <div className="font-mono font-bold text-xs">{recipientPhone}</div>
-                      <div className="text-[11px] leading-tight mt-1">{recipientAddress}</div>
+                      <div className="font-black text-sm">{recipientName || '-'}</div>
+                      <div className="font-mono font-bold text-xs">{recipientPhone || '-'}</div>
+                      <div className="text-[11px] leading-tight mt-1">{recipientAddress || '-'}</div>
                     </div>
 
                     {/* QR Code */}
                     <div className="col-span-4 flex flex-col items-center justify-center">
-                      <QRCodeSVG value={`https://track.wms.internal/${trackingNo}`} size={64} />
+                      {trackingNo.trim() ? (
+                        <QRCodeSVG value={`https://track.wms.internal/${trackingNo}`} size={64} />
+                      ) : (
+                        <div className="w-16 h-16 border border-dashed border-neutral-400 grid place-items-center text-[8px] font-mono text-neutral-400">QR</div>
+                      )}
                       <span className="text-[8px] font-mono mt-1 text-center font-bold">SCAN TO TRACK</span>
                     </div>
                   </div>
@@ -446,7 +449,11 @@ function ThermalLabelsContent() {
                   {/* Sender (Minor) */}
                   <div className="py-1.5 border-b border-black text-[10px] leading-tight">
                     <span className="font-bold">ผู้ส่ง (From): </span>
-                    <span>{senderName} ({senderPhone}) {senderAddress}</span>
+                    <span>
+                      {senderName || orgName}
+                      {senderPhone ? ` (${senderPhone})` : ''}
+                      {senderAddress ? ` ${senderAddress}` : ''}
+                    </span>
                   </div>
 
                   {/* COD & Notes */}
@@ -499,20 +506,24 @@ function ThermalLabelsContent() {
 
                   <div className="flex items-center justify-between py-1">
                     <div>
-                      <div className="text-3xl font-black font-mono tracking-tight">{shelfLocation}</div>
+                      <div className="text-3xl font-black font-mono tracking-tight">{shelfLocation || 'LOC-CODE'}</div>
                     </div>
-                    <QRCodeSVG value={shelfLocation} size={48} />
+                    {shelfLocation.trim() ? <QRCodeSVG value={shelfLocation} size={48} /> : null}
                   </div>
 
                   <div className="flex justify-center border-t border-black pt-1">
-                    <Barcode
-                      value={shelfLocation}
-                      width={1.6}
-                      height={24}
-                      fontSize={10}
-                      margin={0}
-                      displayValue={false}
-                    />
+                    {shelfLocation.trim() ? (
+                      <Barcode
+                        value={shelfLocation}
+                        width={1.6}
+                        height={24}
+                        fontSize={10}
+                        margin={0}
+                        displayValue={false}
+                      />
+                    ) : (
+                      <span className="text-[9px] font-mono text-neutral-400">BARCODE</span>
+                    )}
                   </div>
                 </div>
               )}
@@ -523,16 +534,20 @@ function ThermalLabelsContent() {
                   className="product-label-50x30 p-2 bg-white text-black font-sans flex flex-col justify-between text-center"
                   style={{ width: '50mm', height: '30mm', boxSizing: 'border-box' }}
                 >
-                  <div className="text-[10px] font-bold truncate">{productName}</div>
+                  <div className="text-[10px] font-bold truncate">{productName || 'ชื่อสินค้า'}</div>
                   <div className="flex justify-center my-0.5">
-                    <Barcode
-                      value={productSku}
-                      width={1.2}
-                      height={28}
-                      fontSize={9}
-                      margin={0}
-                      displayValue={true}
-                    />
+                    {productSku.trim() ? (
+                      <Barcode
+                        value={productSku}
+                        width={1.2}
+                        height={28}
+                        fontSize={9}
+                        margin={0}
+                        displayValue={true}
+                      />
+                    ) : (
+                      <span className="text-[9px] font-mono text-neutral-400">ระบุ SKU</span>
+                    )}
                   </div>
                   <div className="text-xs font-black font-mono tabular-nums">
                     ฿{Number(productPrice).toLocaleString()} / {productUnit}

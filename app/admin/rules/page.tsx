@@ -206,7 +206,7 @@ export default function RulesPage() {
                                         className="w-full bg-white border border-slate-200/80 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-900 outline-none"
                                     >
                                         <option value="LOG_ALERT">Show Dashboard Alert 🚨</option>
-                                        <option value="LINE_NOTIFY" disabled>Send LINE Notify (Coming Soon)</option>
+                                        <option value="LINE_OA">Send via LINE OA (Messaging API) 💬</option>
                                         <option value="EMAIL" disabled>Send Email (Coming Soon)</option>
                                     </select>
 

@@ -55,7 +55,7 @@ export async function GET(request: Request) {
       status: 'active',
       supabase: 'awake',
       timestamp: nowISO,
-      organization: orgs?.[0]?.name || 'WMS 360',
+      organization: orgs?.[0]?.name || process.env.NEXT_PUBLIC_APP_NAME || 'NEXUS WMS',
       message: 'Supabase keep-alive ping executed successfully.',
     });
   } catch (error) {

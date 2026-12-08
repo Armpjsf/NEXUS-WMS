@@ -15,6 +15,7 @@ export interface CarrierShipmentRequest {
   packageWeightKg?: number;
   itemCount: number;
   codAmount?: number;
+  sender?: { name?: string; phone?: string; address?: string };
 }
 
 export interface CarrierShipmentResult {
@@ -97,9 +98,9 @@ export async function dispatchCarrierShipment(req: CarrierShipmentRequest): Prom
       barcodeData: trackingNumber,
       carrierName,
       sender: {
-        name: 'NEXUS WMS Central Logistics Fulfillment',
-        phone: '02-888-9999',
-        address: '888 ศูนย์กระจายสินค้าภาคใต้ ถ.สุราษฎร์-พุนพิน สุราษฎร์ธานี 84130'
+        name: req.sender?.name || 'NEXUS WMS',
+        phone: req.sender?.phone || '',
+        address: req.sender?.address || '',
       },
       recipient: {
         name: req.recipientName,

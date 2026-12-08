@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { DocumentShell, DocLoading } from '@/components/print/DocumentShell';
 
 interface CycleRecord {
@@ -17,21 +18,32 @@ interface CycleRecord {
 }
 
 function CycleCountDoc() {
+  // ?date=YYYY-MM-DD กรองเฉพาะรอบนับวันนั้น (ไม่ส่ง = ประวัติทั้งหมด)
+  const dateFilter = useSearchParams().get('date') || '';
   const [records, setRecords] = useState<CycleRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetch('/api/cycle-count', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : [])
-      .then(d => setRecords(Array.isArray(d) ? d : []))
+      .then(d => {
+        const all: CycleRecord[] = Array.isArray(d) ? d : [];
+        setRecords(dateFilter ? all.filter(r => String(r.count_date || '').slice(0, 10) === dateFilter) : all);
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, []);
+  }, [dateFilter]);
 
   if (loading) return <DocLoading />;
-  if (records.length === 0) return <div className="min-h-screen grid place-items-center text-slate-500">ไม่พบประวัติการตรวจนับสต็อก</div>;
+  if (records.length === 0) {
+    return (
+      <div className="min-h-screen grid place-items-center text-slate-500">
+        {dateFilter ? `ไม่พบผลการตรวจนับของวันที่ ${dateFilter} (บันทึกผลก่อนพิมพ์รายงาน)` : 'ไม่พบประวัติการตรวจนับสต็อก'}
+      </div>
+    );
+  }
 
-  const today = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
+  const today = (dateFilter ? new Date(dateFilter) : new Date()).toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
   const matched = records.filter(r => Number(r.variance) === 0).length;
   const discrepancies = records.filter(r => Number(r.variance) !== 0).length;
   const totalVariance = records.reduce((s, r) => s + (Number(r.variance) || 0), 0);
@@ -39,8 +51,8 @@ function CycleCountDoc() {
   return (
     <DocumentShell
       docType="ใบบันทึกผลตรวจนับสต็อก"
-      docTypeEn="Cycle Count Audit &amp; Variance Sheet"
-      docNo={`CC-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}`}
+      docTypeEn="Cycle Count Audit & Variance Sheet"
+      docNo={`CC-${(dateFilter || new Date().toISOString()).slice(2, 10).replace(/-/g, '')}`}
       printLabel="พิมพ์รายงานตรวจนับ"
       meta={[
         { label: 'วันที่ตรวจนับ', value: today },

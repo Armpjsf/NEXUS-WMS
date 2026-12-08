@@ -155,49 +155,72 @@ function QCHandoverSlip() {
       ]}
     >
       {/* Customer Header Info */}
-      <div className="mb-6 rounded-xl bg-slate-50 border border-slate-200/80 p-4">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-          ลูกค้าปลายทาง
+      <div
+        className="mb-6 rounded-xl border p-4 flex flex-wrap items-center justify-between gap-4"
+        style={{
+          backgroundColor: 'var(--doc-brand-soft)',
+          borderColor: 'var(--doc-brand-border)',
+          borderLeftWidth: '4px',
+          borderLeftColor: 'var(--doc-brand)',
+        }}
+      >
+        <div>
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
+            ลูกค้าปลายทาง (Consignee)
+          </div>
+          <div className="font-black text-base text-slate-900">{order.pickupName || order.customerName || '-'}</div>
+          {order.pickupAddress && <div className="text-sm text-slate-600">{order.pickupAddress}</div>}
+          {order.phone && <div className="text-sm text-slate-600 tabular-nums">เบอร์ติดต่อ: {order.phone}</div>}
         </div>
-        <div className="font-black text-base text-slate-900">{order.pickupName || order.customerName || '-'}</div>
-        {order.pickupAddress && <div className="text-sm text-slate-600">{order.pickupAddress}</div>}
-        {order.phone && <div className="text-sm text-slate-600">เบอร์ติดต่อ: {order.phone}</div>}
+        <div
+          className="px-4 py-2.5 rounded-xl bg-white border text-right"
+          style={{ borderColor: 'var(--doc-brand-border)' }}
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">จำนวนตรวจปล่อยรวม</div>
+          <div className="font-mono font-black text-lg tabular-nums" style={{ color: 'var(--doc-brand)' }}>
+            {order.totalQty.toLocaleString()} ชิ้น
+          </div>
+          <div className="text-[10px] font-semibold text-slate-500 tabular-nums">{order.items.length} รายการ (SKUs)</div>
+        </div>
       </div>
 
       {/* Part 1: Inspection Items Table */}
       <div className="mb-8">
-        <div className="text-xs font-black uppercase tracking-wider text-slate-600 mb-2 flex items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+        <div className="text-xs font-black uppercase tracking-wider text-slate-700 mb-2.5 flex items-center gap-1.5">
+          <ShieldCheck className="w-4 h-4" style={{ color: 'var(--doc-accent)' }} />
           <span>รายการสินค้าที่ตรวจปล่อย ({order.items.length} รายการ)</span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm border-collapse">
+          <table className="doc-table w-full text-sm border-collapse">
             <thead>
-              <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 border-b-2 border-slate-200 bg-slate-50/50">
-                <th className="py-2.5 px-3 font-bold w-12 text-center">ลำดับ</th>
-                <th className="py-2.5 px-3 font-bold w-36">รหัสสินค้า (SKU)</th>
-                <th className="py-2.5 px-3 font-bold">ชื่อรายการสินค้า</th>
-                <th className="py-2.5 px-3 font-bold text-right w-28">จำนวนตรวจปล่อย</th>
+              <tr className="text-left">
+                <th className="w-12 text-center">ลำดับ</th>
+                <th className="w-36">รหัสสินค้า (SKU)</th>
+                <th>ชื่อรายการสินค้า</th>
+                <th className="text-right w-32">จำนวนตรวจปล่อย</th>
               </tr>
             </thead>
             <tbody>
               {order.items.map((it, i) => (
-                <tr key={it.sku + i} className="border-b border-slate-100 hover:bg-slate-50/50">
-                  <td className="py-2.5 px-3 text-slate-400 text-center font-medium">{i + 1}</td>
-                  <td className="py-2.5 px-3 font-mono font-bold text-slate-800 text-xs">{it.sku}</td>
-                  <td className="py-2.5 px-3 font-semibold text-slate-800">{it.name}</td>
-                  <td className="py-2.5 px-3 text-right font-black font-mono text-emerald-800">
+                <tr key={it.sku + i}>
+                  <td className="text-slate-400 text-center font-medium tabular-nums">{i + 1}</td>
+                  <td className="font-mono font-bold text-slate-800 text-xs tabular-nums">{it.sku}</td>
+                  <td className="font-semibold text-slate-800">{it.name}</td>
+                  <td className="text-right font-black font-mono text-emerald-700 tabular-nums">
                     {it.qty.toLocaleString()} ชิ้น
                   </td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr className="border-t-2 border-slate-200 font-black bg-slate-50/80">
-                <td colSpan={3} className="py-3 px-3 text-right text-slate-700">
+              <tr>
+                <td colSpan={3} className="text-right text-slate-700">
                   รวมจำนวนสินค้าที่ตรวจปล่อยทั้งสิ้น:
                 </td>
-                <td className="py-3 px-3 text-right font-mono text-emerald-700 text-base">
+                <td
+                  className="text-right font-mono text-base font-black tabular-nums"
+                  style={{ color: 'var(--doc-brand)' }}
+                >
                   {order.totalQty.toLocaleString()} ชิ้น
                 </td>
               </tr>
@@ -208,18 +231,28 @@ function QCHandoverSlip() {
 
       {/* Part 2: Multi-Drop Delivery Destinations */}
       <div className="mb-8">
-        <div className="text-xs font-black uppercase tracking-wider text-slate-600 mb-2 flex items-center gap-1.5">
-          <MapPin className="w-4 h-4 text-cyan-600" />
+        <div className="text-xs font-black uppercase tracking-wider text-slate-700 mb-2.5 flex items-center gap-1.5">
+          <MapPin className="w-4 h-4" style={{ color: 'var(--doc-brand)' }} />
           <span>สถานที่จัดส่งปลายทาง ({destinations.length} จุดส่ง)</span>
         </div>
         <div className="space-y-2.5">
           {destinations.map((d) => (
-            <div key={d.drop} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 text-xs">
+            <div
+              key={d.drop}
+              className="doc-avoid-break rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs"
+              style={{ borderLeftWidth: '3px', borderLeftColor: 'var(--doc-accent)' }}
+            >
               <div className="flex items-center justify-between mb-1.5">
-                <span className="font-black text-cyan-900 bg-cyan-100 px-2.5 py-0.5 rounded-md">
+                <span
+                  className="font-black px-2.5 py-0.5 rounded-md tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--doc-brand)',
+                    color: 'var(--doc-brand-contrast, #ffffff)',
+                  }}
+                >
                   ดรอปที่ {d.drop}
                 </span>
-                {d.phone && <span className="font-semibold text-slate-600">โทร: {d.phone}</span>}
+                {d.phone && <span className="font-semibold text-slate-600 tabular-nums">โทร: {d.phone}</span>}
               </div>
               <div className="font-bold text-slate-800 text-sm mb-0.5">{d.name}</div>
               <div className="text-slate-600 leading-relaxed whitespace-pre-line">{d.address}</div>

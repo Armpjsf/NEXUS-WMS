@@ -138,10 +138,11 @@ function CodReceiptContent() {
       docTypeEn="DRIVER CASH REMITTANCE RECEIPT"
       docNo={receiptNo}
       printLabel="พิมพ์ใบสำคัญรับเงิน"
+      showBankInfo
       meta={[
-        { label: 'เลขที่ใบสำคัญ', value: <span className="font-mono font-bold text-slate-900">{receiptNo}</span> },
+        { label: 'เลขที่ใบสำคัญ', value: <span className="font-mono font-bold text-slate-900 tabular-nums">{receiptNo}</span> },
         { label: 'วัน-เวลาที่รับเงิน', value: settledAt },
-        { label: 'รหัสทริปส่งสินค้า', value: <span className="font-mono text-indigo-700">{tripId}</span> },
+        { label: 'รหัสทริปส่งสินค้า', value: <span className="font-mono font-bold tabular-nums" style={{ color: 'var(--doc-brand)' }}>{tripId}</span> },
         {
           label: 'ช่องทางรับชำระ',
           value: (
@@ -156,22 +157,30 @@ function CodReceiptContent() {
     >
       <div className="space-y-6 text-xs text-slate-700">
         {/* Personnel & Vehicle Banner */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+        <div
+          className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-4 rounded-xl border"
+          style={{
+            backgroundColor: 'var(--doc-brand-soft)',
+            borderColor: 'var(--doc-brand-border)',
+            borderLeftWidth: '4px',
+            borderLeftColor: 'var(--doc-brand)',
+          }}
+        >
           <div>
-            <div className="text-[10px] uppercase font-bold text-slate-400">พนักงานขับรถผู้ส่งมอบ</div>
+            <div className="text-[10px] uppercase font-bold text-slate-500">พนักงานขับรถผู้ส่งมอบ</div>
             <div className="font-bold text-slate-900 text-sm mt-0.5">{driverName}</div>
           </div>
           <div>
-            <div className="text-[10px] uppercase font-bold text-slate-400">ทะเบียนรถจัดส่ง</div>
-            <div className="font-bold text-slate-900 text-sm mt-0.5">{vehiclePlate}</div>
+            <div className="text-[10px] uppercase font-bold text-slate-500">ทะเบียนรถจัดส่ง</div>
+            <div className="font-bold text-slate-900 text-sm mt-0.5 tabular-nums">{vehiclePlate}</div>
           </div>
           <div>
-            <div className="text-[10px] uppercase font-bold text-slate-400">เจ้าหน้าที่คลังผู้รับเงิน</div>
+            <div className="text-[10px] uppercase font-bold text-slate-500">เจ้าหน้าที่คลังผู้รับเงิน</div>
             <div className="font-bold text-slate-900 text-sm mt-0.5">{settledBy}</div>
           </div>
           <div>
-            <div className="text-[10px] uppercase font-bold text-slate-400">สถานะการกระทบยอด</div>
-            <div className="font-bold text-emerald-600 text-sm mt-0.5 flex items-center gap-1">
+            <div className="text-[10px] uppercase font-bold text-slate-500">สถานะการกระทบยอด</div>
+            <div className="font-bold text-emerald-700 text-sm mt-0.5 flex items-center gap-1">
               <CheckCircle2 className="w-4 h-4" />
               <span>กระทบยอดเรียบร้อย</span>
             </div>
@@ -179,44 +188,50 @@ function CodReceiptContent() {
         </div>
 
         {/* Orders Table */}
-        <div className="overflow-hidden border border-slate-200 rounded-xl">
-          <table className="w-full text-left border-collapse">
+        <div className="overflow-x-auto">
+          <table className="doc-table w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-100/90 text-slate-700 text-[11px] font-bold border-b border-slate-200">
-                <th className="py-2.5 px-3 w-10 text-center">#</th>
-                <th className="py-2.5 px-3">เลขที่ออเดอร์</th>
-                <th className="py-2.5 px-3">ลูกค้า / ปลายทาง</th>
-                <th className="py-2.5 px-3 text-right">ยอดเรียกเก็บ (Expected)</th>
-                <th className="py-2.5 px-3 text-right">ยอดรับจริง (Remitted)</th>
-                <th className="py-2.5 px-3 text-right">ส่วนต่าง (Shortage)</th>
+              <tr>
+                <th className="w-10 text-center">#</th>
+                <th>เลขที่ออเดอร์</th>
+                <th>ลูกค้า / ปลายทาง</th>
+                <th className="text-right">ยอดเรียกเก็บ (Expected)</th>
+                <th className="text-right">ยอดรับจริง (Remitted)</th>
+                <th className="text-right">ส่วนต่าง (Shortage)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200">
+            <tbody>
               {records.map((r, idx) => {
                 const settledAmt = r.settlement.settledAmount || r.expectedCod;
                 const shortage = r.settlement.shortageAmount || 0;
                 return (
-                  <tr key={r.id} className="hover:bg-slate-50/50">
-                    <td className="py-2.5 px-3 text-center text-slate-400 font-bold">{idx + 1}</td>
-                    <td className="py-2.5 px-3 font-mono font-bold text-indigo-900">
+                  <tr key={r.id}>
+                    <td className="text-center text-slate-400 font-bold tabular-nums">{idx + 1}</td>
+                    <td className="font-mono font-bold text-slate-900 tabular-nums">
                       {r.orderNo}
                       {r.dropSeq ? (
-                        <span className="ml-1.5 px-1.5 py-0.5 bg-indigo-50 text-indigo-600 rounded text-[10px] font-sans">
+                        <span
+                          className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-sans font-bold"
+                          style={{
+                            backgroundColor: 'var(--doc-brand-soft)',
+                            color: 'var(--doc-brand)',
+                          }}
+                        >
                           {r.dropSeq}
                         </span>
                       ) : null}
                     </td>
-                    <td className="py-2.5 px-3">
+                    <td>
                       <div className="font-bold text-slate-800">{r.customerName}</div>
-                      <div className="text-[10px] text-slate-400 truncate max-w-xs">{r.shipAddress}</div>
+                      <div className="text-[10px] text-slate-500 truncate max-w-xs">{r.shipAddress}</div>
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-slate-600">
+                    <td className="text-right font-mono text-slate-600 tabular-nums">
                       ฿{r.expectedCod.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">
+                    <td className="text-right font-mono font-bold text-emerald-700 tabular-nums">
                       ฿{settledAmt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-rose-600">
+                    <td className="text-right font-mono text-rose-600 tabular-nums">
                       {shortage > 0 ? (
                         <span>-฿{shortage.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       ) : (
@@ -241,34 +256,53 @@ function CodReceiptContent() {
           </div>
         )}
 
-        {/* Summary Card with Thai Baht Text */}
-        <div className="p-5 bg-gradient-to-br from-slate-50 to-slate-100/70 border border-slate-300 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
-          <div className="space-y-1">
-            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+        {/* Branded Summary Card with Thai Baht Text */}
+        <div
+          className="doc-avoid-break p-5 rounded-2xl border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4"
+          style={{
+            background: 'linear-gradient(135deg, var(--doc-brand-soft), var(--doc-accent-soft))',
+            borderColor: 'var(--doc-brand-border)',
+          }}
+        >
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
               จำนวนเงินรวมทั้งสิ้น (ตัวอักษร)
             </div>
-            <div className="font-bold text-slate-900 text-sm bg-white px-3.5 py-1.5 rounded-lg border border-slate-200 shadow-sm inline-block">
+            <div
+              className="font-bold text-slate-900 text-sm bg-white px-4 py-2 rounded-xl border shadow-2xs inline-block"
+              style={{ borderColor: 'var(--doc-brand-border)' }}
+            >
               ({thaiBahtText(totalSettled)})
             </div>
           </div>
 
-          <div className="text-right space-y-1 w-full sm:w-auto">
-            <div className="flex justify-between sm:justify-end gap-6 text-slate-600">
+          <div className="text-right space-y-2 w-full sm:w-auto min-w-[270px]">
+            <div className="flex justify-between gap-6 text-slate-600 px-1">
               <span>ยอดเรียกเก็บรวม:</span>
-              <span className="font-mono">฿{totalExpected.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                ฿{totalExpected.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
             </div>
             {totalShortage > 0 && (
-              <div className="flex justify-between sm:justify-end gap-6 text-rose-600 font-bold">
+              <div className="flex justify-between gap-6 text-rose-600 font-bold px-1">
                 <span>ส่วนต่างขาด:</span>
-                <span className="font-mono">-฿{totalShortage.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className="font-mono tabular-nums">
+                  -฿{totalShortage.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
               </div>
             )}
-            <div className="flex justify-between sm:justify-end gap-6 text-slate-900 font-bold text-base pt-2 border-t border-slate-300">
-              <span className="flex items-center gap-1.5 text-emerald-800">
-                <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                ยอดเงินสด/เงินโอนรับเข้าจริง:
+            <div
+              className="flex justify-between items-center gap-6 px-4 py-3 rounded-xl font-bold shadow-sm"
+              style={{
+                background: 'linear-gradient(135deg, var(--doc-brand), var(--doc-accent))',
+                color: 'var(--doc-brand-contrast, #ffffff)',
+              }}
+            >
+              <span className="flex items-center gap-1.5 text-xs">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                ยอดรับเข้าจริงสุทธิ:
               </span>
-              <span className="font-mono text-emerald-700 text-lg">
+              <span className="font-mono font-black text-lg tabular-nums">
                 ฿{totalSettled.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
@@ -276,30 +310,30 @@ function CodReceiptContent() {
         </div>
 
         {/* Triple Signatures Section */}
-        <div className="pt-8 grid grid-cols-3 gap-6 text-center">
-          <div className="space-y-12">
-            <div className="h-14 border-b border-dashed border-slate-400"></div>
+        <div className="doc-avoid-break pt-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-10">
+            <div className="h-12 border-b border-dashed border-slate-400"></div>
             <div>
               <div className="font-bold text-slate-800">{driverName}</div>
-              <div className="text-[10px] text-slate-400">พนักงานขับรถผู้ส่งมอบเงิน</div>
+              <div className="text-[10px] text-slate-500">พนักงานขับรถผู้ส่งมอบเงิน</div>
               <div className="text-[9px] text-slate-400 mt-1">วันที่ ......../......../............</div>
             </div>
           </div>
 
-          <div className="space-y-12">
-            <div className="h-14 border-b border-dashed border-slate-400"></div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-10">
+            <div className="h-12 border-b border-dashed border-slate-400"></div>
             <div>
               <div className="font-bold text-slate-800">{settledBy}</div>
-              <div className="text-[10px] text-slate-400">เจ้าหน้าที่คลัง / แคชเชียร์ผู้รับเงิน</div>
+              <div className="text-[10px] text-slate-500">เจ้าหน้าที่คลัง / แคชเชียร์ผู้รับเงิน</div>
               <div className="text-[9px] text-slate-400 mt-1">วันที่ ......../......../............</div>
             </div>
           </div>
 
-          <div className="space-y-12">
-            <div className="h-14 border-b border-dashed border-slate-400"></div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-10">
+            <div className="h-12 border-b border-dashed border-slate-400"></div>
             <div>
               <div className="font-bold text-slate-800">( .................................................... )</div>
-              <div className="text-[10px] text-slate-400">หัวหน้ากะ / พยานผู้ตรวจสอบ (Supervisor)</div>
+              <div className="text-[10px] text-slate-500">หัวหน้ากะ / พยานผู้ตรวจสอบ (Supervisor)</div>
               <div className="text-[9px] text-slate-400 mt-1">วันที่ ......../......../............</div>
             </div>
           </div>

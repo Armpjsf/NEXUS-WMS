@@ -254,7 +254,20 @@ export default function CycleCountPage() {
             {/* Actions: Print and Blind Count Switch */}
             <div className="flex items-center gap-2.5 flex-wrap">
               <a
-                href="/print/cycle-count"
+                href={`/print/cycle-count-sheet?${new URLSearchParams({
+                  blind: isBlindCount ? '1' : '0',
+                  date: countDate,
+                  ...(countNote ? { note: countNote } : {}),
+                }).toString()}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2 rounded-full font-semibold text-xs flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-xs"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                พิมพ์ใบนับ (Count Sheet)
+              </a>
+              <a
+                href={`/print/cycle-count?date=${countDate}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-4 py-2 rounded-full font-semibold text-xs flex items-center gap-2 border border-white/90 bg-white/80 hover:bg-white text-slate-700 hover:text-slate-900 transition-all shadow-xs"

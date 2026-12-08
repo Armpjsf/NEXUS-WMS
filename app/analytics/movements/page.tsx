@@ -8,6 +8,7 @@ import {
   FileSpreadsheet, FileText, Search, Loader2, Calendar, Download, Upload,
 } from 'lucide-react';
 import { errorMessage } from '@/lib/errors';
+import { exportToExcel } from '@/lib/export/excel';
 import { cn } from '@/lib/utils';
 
 type MType = 'IN' | 'OUT' | 'RETURN' | 'DAMAGE';
@@ -72,16 +73,25 @@ export default function MovementsReportPage() {
     if (filtered.length === 0) { toast.error('ไม่มีข้อมูลให้ส่งออก'); return; }
     const t = toast.loading('กำลังสร้าง Excel...');
     try {
-      const XLSX = await import('xlsx');
       const data = filtered.map(r => ({
         'วันที่': fmtDate(r.date), 'เอกสาร': r.docRef, 'รหัส': r.sku,
         'สินค้า': r.product, 'จำนวน': r.qty, 'ที่เก็บ': r.location,
         'สถานะ': r.status, 'หมายเหตุ': r.note,
       }));
-      const ws = XLSX.utils.json_to_sheet(data);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, active.label);
-      XLSX.writeFile(wb, `รายงาน_${active.label}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      const subtitle = [
+        start || end ? `ช่วงวันที่: ${start || 'ทั้งหมด'} – ${end || 'ปัจจุบัน'}` : 'ช่วงวันที่: ทั้งหมด',
+        search ? `คำค้น: "${search}"` : '',
+      ].filter(Boolean).join('  |  ');
+      await exportToExcel(
+        data,
+        `รายงาน_${active.label}_${new Date().toISOString().slice(0, 10)}`,
+        active.label,
+        {
+          title: `รายงานการเคลื่อนไหวสินค้า — ${active.label}`,
+          subtitle,
+          sumColumns: ['จำนวน'],
+        }
+      );
       toast.success('ดาวน์โหลด Excel แล้ว', { id: t });
     } catch (e) { toast.error('ส่งออกไม่สำเร็จ: ' + errorMessage(e), { id: t }); }
   };

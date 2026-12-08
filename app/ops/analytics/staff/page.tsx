@@ -16,6 +16,7 @@ import { getApiUrl } from '@/lib/config';
 
 export default function StaffPerformancePage() {
   const [data, setData] = useState<StaffPerformanceSummary>(() => getStaffPerformanceData());
+  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
   const [search, setSearch] = useState('');
   const [filterBranch, setFilterBranch] = useState('ALL');
 
@@ -23,9 +24,22 @@ export default function StaffPerformancePage() {
     let active = true;
     (async () => {
       try {
-        const res = await fetch(getApiUrl('/api/staff-performance'), { cache: 'no-store' });
-        if (!res.ok) return;
-        const json = await res.json();
+        const [perfRes, branchRes] = await Promise.all([
+          fetch(getApiUrl('/api/staff-performance'), { cache: 'no-store' }),
+          fetch(getApiUrl('/api/branches'), { cache: 'no-store' }).catch(() => null),
+        ]);
+        if (branchRes && branchRes.ok && active) {
+          const bJson = await branchRes.json();
+          if (Array.isArray(bJson)) {
+            setBranches(
+              bJson
+                .map((b: any) => ({ id: String(b.id || b.code || ''), name: String(b.name || b.id || '') }))
+                .filter((b) => b.id)
+            );
+          }
+        }
+        if (!perfRes.ok) return;
+        const json = await perfRes.json();
         const list: StaffMetric[] = json.staffList || [];
         if (!active) return;
         const activeStaff = list.filter((s) => s.status === 'ACTIVE');
@@ -48,12 +62,28 @@ export default function StaffPerformancePage() {
     };
   }, []);
 
+  const branchOptions = (() => {
+    const map = new Map<string, string>();
+    for (const b of branches) map.set(b.id, b.name);
+    for (const s of data.staffList) {
+      if (s.branch && !map.has(s.branch) && !branches.some((b) => b.name === s.branch)) {
+        map.set(s.branch, s.branch);
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  })();
+
+  const selectedBranchName = branchOptions.find((b) => b.id === filterBranch)?.name;
+
   const filteredStaff = data.staffList.filter((s) => {
     const matchSearch =
       !search ||
       s.name.toLowerCase().includes(search.toLowerCase()) ||
       s.role.toLowerCase().includes(search.toLowerCase());
-    const matchBranch = filterBranch === 'ALL' || s.branch.includes(filterBranch);
+    const matchBranch =
+      filterBranch === 'ALL' ||
+      s.branch.includes(filterBranch) ||
+      (selectedBranchName ? s.branch.includes(selectedBranchName) : false);
     return matchSearch && matchBranch;
   });
 
@@ -220,10 +250,11 @@ export default function StaffPerformancePage() {
                 className="px-3.5 py-1.5 text-xs bg-white/90 border border-slate-200/80 rounded-full font-medium text-slate-900 focus:outline-none focus:border-emerald-500"
               >
                 <option value="ALL">ทุกสาขา</option>
-                <option value="HQ">สำนักงานใหญ่ (HQ)</option>
-                <option value="URT">สุราษฎร์ธานี</option>
-                <option value="SKN">สมุทรสาคร</option>
-                <option value="CMI">เชียงใหม่</option>
+                {branchOptions.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

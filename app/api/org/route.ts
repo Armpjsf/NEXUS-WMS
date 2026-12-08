@@ -77,6 +77,7 @@ export async function PATCH(request: Request) {
       'name',
       'brandingLogo',
       'brandingColor',
+      'accentColor',
       'legalName',
       'legalNameEn',
       'taxId',
@@ -90,6 +91,10 @@ export async function PATCH(request: Request) {
       'bankAccountName',
       'documentLogo',
       'signatoryName',
+      'signatoryTitle',
+      'signatureUrl',
+      'stampUrl',
+      'docFooterNote',
     ];
     for (const key of allowedKeys) {
       if (body[key] !== undefined) {

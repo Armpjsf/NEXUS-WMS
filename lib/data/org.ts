@@ -11,6 +11,7 @@ export interface Organization {
   plan: string;
   brandingLogo: string;
   brandingColor: string;
+  accentColor?: string;
   status: string;
   legalName?: string;
   legalNameEn?: string;
@@ -25,7 +26,12 @@ export interface Organization {
   bankAccountName?: string;
   documentLogo?: string;
   signatoryName?: string;
+  signatoryTitle?: string;
+  signatureUrl?: string;
+  stampUrl?: string;
+  docFooterNote?: string;
   profileVersion?: number;
+  updatedAt?: string;
   setupComplete?: boolean;
 }
 
@@ -35,6 +41,7 @@ export interface PublicOrgBranding {
   slug: string;
   brandingLogo: string;
   brandingColor: string;
+  accentColor?: string;
   documentLogo?: string;
   status: string;
   setupComplete: boolean;
@@ -66,6 +73,7 @@ export function toPublicOrgBranding(org: Organization): PublicOrgBranding {
     slug: org.slug,
     brandingLogo: org.brandingLogo,
     brandingColor: org.brandingColor,
+    ...(org.accentColor ? { accentColor: org.accentColor } : {}),
     ...(org.documentLogo ? { documentLogo: org.documentLogo } : {}),
     status: org.status,
     setupComplete: Boolean(org.legalName?.trim() && org.taxId?.trim() && org.address?.trim()),
@@ -83,6 +91,7 @@ function mapOrg(r: any): Organization {
     plan: r.plan || 'FREE',
     brandingLogo: r.branding_logo || '',
     brandingColor: r.branding_color || '#0ea5e9',
+    accentColor: r.accent_color || '',
     status: r.status || 'ACTIVE',
     legalName,
     legalNameEn: r.legal_name_en || '',
@@ -97,7 +106,12 @@ function mapOrg(r: any): Organization {
     bankAccountName: r.bank_account_name || '',
     documentLogo: r.document_logo || '',
     signatoryName: r.signatory_name || '',
+    signatoryTitle: r.signatory_title || '',
+    signatureUrl: r.signature_url || '',
+    stampUrl: r.stamp_url || '',
+    docFooterNote: r.doc_footer_note || '',
     profileVersion: Number(r.profile_version) || 1,
+    updatedAt: r.updated_at || '',
     setupComplete: Boolean(legalName && taxId && address),
   };
 }
@@ -113,6 +127,7 @@ export type UpdateOrgPatch = Partial<{
   plan: string;
   brandingLogo: string;
   brandingColor: string;
+  accentColor: string;
   legalName: string;
   legalNameEn: string;
   taxId: string;
@@ -126,8 +141,35 @@ export type UpdateOrgPatch = Partial<{
   bankAccountName: string;
   documentLogo: string;
   signatoryName: string;
+  signatoryTitle: string;
+  signatureUrl: string;
+  stampUrl: string;
+  docFooterNote: string;
   profileVersion: number;
 }>;
+
+const CORE_ORG_COLUMNS = new Set(['name', 'plan', 'branding_logo', 'branding_color', 'status']);
+
+function isMissingColumnError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  const msg = String(err.message || '');
+  return err.code === 'PGRST204' || err.code === '42703' || /column|does not exist|schema cache/i.test(msg);
+}
+
+function extractMissingColumn(err: { message?: string } | null): string | null {
+  const msg = String(err?.message || '');
+  const patterns = [
+    /Could not find the ['"]([a-z0-9_]+)['"] column/i,
+    /column ['"]?([a-z0-9_]+)['"]? of relation/i,
+    /column organizations\.([a-z0-9_]+) does not exist/i,
+    /column ["']([a-z0-9_]+)["'] does not exist/i,
+  ];
+  for (const re of patterns) {
+    const m = re.exec(msg);
+    if (m?.[1]) return m[1];
+  }
+  return null;
+}
 
 export async function updateOrg(
   id: string,
@@ -138,6 +180,7 @@ export async function updateOrg(
   if (patch.plan !== undefined) row.plan = patch.plan;
   if (patch.brandingLogo !== undefined) row.branding_logo = patch.brandingLogo;
   if (patch.brandingColor !== undefined) row.branding_color = patch.brandingColor;
+  if (patch.accentColor !== undefined) row.accent_color = patch.accentColor;
   if (patch.legalName !== undefined) row.legal_name = patch.legalName;
   if (patch.legalNameEn !== undefined) row.legal_name_en = patch.legalNameEn;
   if (patch.taxId !== undefined) row.tax_id = patch.taxId;
@@ -151,10 +194,54 @@ export async function updateOrg(
   if (patch.bankAccountName !== undefined) row.bank_account_name = patch.bankAccountName;
   if (patch.documentLogo !== undefined) row.document_logo = patch.documentLogo;
   if (patch.signatoryName !== undefined) row.signatory_name = patch.signatoryName;
+  if (patch.signatoryTitle !== undefined) row.signatory_title = patch.signatoryTitle;
+  if (patch.signatureUrl !== undefined) row.signature_url = patch.signatureUrl;
+  if (patch.stampUrl !== undefined) row.stamp_url = patch.stampUrl;
+  if (patch.docFooterNote !== undefined) row.doc_footer_note = patch.docFooterNote;
   if (patch.profileVersion !== undefined) row.profile_version = patch.profileVersion;
+  row.updated_at = new Date().toISOString();
 
-  const { data, error } = await getServiceSupabase()
-    .from('organizations').update(row).eq('id', id).select().single();
-  if (error) { console.error('[org] update error:', error); return null; }
-  return mapOrg(data);
+  const db = getServiceSupabase();
+  const workingRow: Record<string, any> = { ...row };
+  const maxAttempts = Object.keys(workingRow).length + 2;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (Object.keys(workingRow).length === 0) {
+      return getOrg(id);
+    }
+    const { data, error } = await db
+      .from('organizations')
+      .update(workingRow)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (!error) return mapOrg(data);
+
+    if (isMissingColumnError(error)) {
+      const missingCol = extractMissingColumn(error);
+      if (missingCol && missingCol in workingRow) {
+        console.warn(`[org] column "${missingCol}" not in DB yet — skipping until migration runs`);
+        delete workingRow[missingCol];
+        continue;
+      }
+      // Fallback: strip all non-core columns if the specific column name couldn't be parsed
+      let strippedAny = false;
+      for (const k of Object.keys(workingRow)) {
+        if (!CORE_ORG_COLUMNS.has(k)) {
+          delete workingRow[k];
+          strippedAny = true;
+        }
+      }
+      if (strippedAny) {
+        console.warn('[org] extended organization columns missing — falling back to core columns');
+        continue;
+      }
+    }
+
+    console.error('[org] update error:', error);
+    return null;
+  }
+
+  return null;
 }

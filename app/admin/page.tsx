@@ -1,6 +1,6 @@
 'use client';
 
-import { Users, History, ShieldAlert, Settings, LayoutGrid, Printer, Building2, ArrowRight, Warehouse } from 'lucide-react';
+import { Users, History, ShieldAlert, Settings, LayoutGrid, Printer, Building2, ArrowRight, Warehouse, Landmark } from 'lucide-react';
 import Link from 'next/link';
 import { useLanguage } from '@/components/providers/LanguageProvider';
 import { motion } from 'framer-motion';
@@ -9,6 +9,15 @@ export default function AdminPage() {
   const { t } = useLanguage();
 
   const menuItems = [
+    {
+      title: 'ข้อมูลบริษัท แบรนด์ และเอกสาร',
+      desc: 'ตั้งค่าชื่อนิติบุคคล เลขประจำตัวผู้เสียภาษี โลโก้ สีแบรนด์ บัญชีธนาคาร และลายเซ็นเอกสาร',
+      icon: Landmark,
+      href: '/admin/organization',
+      iconTone: 'bg-cyan-500/12 border-cyan-500/20 text-cyan-700',
+      badge: 'Organization',
+      badgeTone: 'bg-cyan-500/12 text-cyan-700 border-cyan-500/20',
+    },
     {
       title: t('menu_ops_user'),
       desc: t('admin_users_desc'),

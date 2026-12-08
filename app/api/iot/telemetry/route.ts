@@ -67,6 +67,8 @@ export async function POST(req: Request) {
 
     if (reading.status !== 'NORMAL') {
       await dispatchNotification({
+        channel: 'LINE_OA',
+        orgId,
         eventType: 'IOT_TEMP_ALERT',
         title: `แจ้งเตือนอุณหภูมิห้องเย็นผิดปกติ: ${reading.zoneName}`,
         message: `${reading.alertMessage} (วัดได้: ${reading.temperature}°C) ตรวจสอบด่วน`,

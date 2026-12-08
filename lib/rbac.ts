@@ -29,6 +29,7 @@ export function isManagementOnlyPath(pathname: string): boolean {
 // /api/po/create = purchasing (POST create, PATCH status); receiving staff only read it.
 const MANAGEMENT_WRITE_APIS = [
   '/api/org',
+  '/api/org/line-oa',
   '/api/branches',
   '/api/carriers',
   '/api/fleet-vehicles',

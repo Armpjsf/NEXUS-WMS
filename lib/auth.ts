@@ -2,6 +2,8 @@ import { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { getAuthSecret } from "./authSecret";
 
+const AUTH_EMAIL_DOMAIN = process.env.AUTH_EMAIL_DOMAIN || 'nexus-wms.local';
+
 // Built-in bootstrap/dev accounts (see authorize below) have no app_users row,
 // so a missing row must not revoke them.
 const BOOTSTRAP_IDS = new Set(['1', '2', 'admin']);
@@ -28,7 +30,7 @@ export const authOptions: NextAuthOptions = {
             return {
               id: dbUser.id,
               name: dbUser.username,
-              email: `${dbUser.username}@wms360.pro`,
+              email: `${dbUser.username}@${AUTH_EMAIL_DOMAIN}`,
               role: dbUser.role,
               orgId: dbUser.orgId || '00000000-0000-0000-0000-000000000001',
               allowedBranches: dbUser.allowedBranches || ['*'],
@@ -48,12 +50,12 @@ export const authOptions: NextAuthOptions = {
         const bootstrapAllowed =
           process.env.NODE_ENV !== 'production' || process.env.ENABLE_BOOTSTRAP_ADMIN === 'true';
         if (bootstrapAllowed) {
-          if ((u === "admin" || u === "admin@wms360.pro") && (p === "admin1234" || p === "admin" || p === "123456")) {
+          if ((u === "admin" || u === `admin@${AUTH_EMAIL_DOMAIN}`) && (p === "admin1234" || p === "admin" || p === "123456")) {
             console.warn('[auth] bootstrap admin login used — create a real app_users admin and unset ENABLE_BOOTSTRAP_ADMIN');
-            return { id: "1", name: "Warehouse Admin", email: "admin@wms360.pro", role: "Admin", allowedBranches: ["*"], allowedOwners: ["*"] };
+            return { id: "1", name: "Warehouse Admin", email: `admin@${AUTH_EMAIL_DOMAIN}`, role: "Admin", allowedBranches: ["*"], allowedOwners: ["*"] };
           }
           if ((u === "staff" || u === "user") && (p === "123456" || p === "staff" || p === "user")) {
-            return { id: "2", name: "Warehouse Staff", email: "staff@wms360.pro", role: "Staff", allowedBranches: ["*"], allowedOwners: ["*"] };
+            return { id: "2", name: "Warehouse Staff", email: `staff@${AUTH_EMAIL_DOMAIN}`, role: "Staff", allowedBranches: ["*"], allowedOwners: ["*"] };
           }
         }
 

@@ -6,6 +6,7 @@ const { state, mockSupabase } = vi.hoisted(() => {
     counters: new Map<string, number>(),
     sessionUser: null as any,
     currentOrgId: 'org-alpha',
+    missingOrgColumns: new Set<string>(),
   };
 
   function makeBuilder(table: string) {
@@ -25,6 +26,17 @@ const { state, mockSupabase } = vi.hoisted(() => {
         const rows = [...s.orgs.values()];
         const matched = applyFilters(rows);
         if (pendingUpdate) {
+          for (const col of Object.keys(pendingUpdate)) {
+            if (s.missingOrgColumns.has(col)) {
+              return {
+                data: null,
+                error: {
+                  code: 'PGRST204',
+                  message: `Could not find the '${col}' column of 'organizations' in the schema cache`,
+                },
+              };
+            }
+          }
           for (const r of matched) {
             Object.assign(r, pendingUpdate);
           }
@@ -50,6 +62,7 @@ const { state, mockSupabase } = vi.hoisted(() => {
       limit: vi.fn(() => builder),
       single: vi.fn(async () => {
         const res = await execute();
+        if (res.error) return { data: null, error: res.error };
         const first = Array.isArray(res.data) ? res.data[0] ?? null : res.data;
         if (!first) return { data: null, error: { message: 'Not found' } };
         return { data: first, error: null };
@@ -120,6 +133,7 @@ vi.mock('@/lib/memberships', () => ({
 
 import {
   getOrg,
+  updateOrg,
   toPublicOrgBranding,
   checkTenantSetupReadiness,
 } from '@/lib/data/org';
@@ -154,6 +168,7 @@ describe('WMS Phase C & D: White-label, Snapshots, Scoped Sequences & Entitlemen
     state.counters.clear();
     state.sessionUser = null;
     state.currentOrgId = 'org-alpha';
+    state.missingOrgColumns.clear();
     clearEntitlementsForTests();
     delete process.env.WMS_PACKAGE;
     delete process.env.TMS_API_URL;
@@ -457,5 +472,48 @@ describe('WMS Phase C & D: White-label, Snapshots, Scoped Sequences & Entitlemen
       expect(tripRes.error).toBe('tms-module-not-subscribed');
     }
     expect(fetchSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it('WAVE-1: persists extended org branding/signatory fields and falls back gracefully if migration columns are missing', async () => {
+    state.sessionUser = { id: 'U-1', orgId: 'org-alpha', role: 'Admin', isPlatformAdmin: false };
+    const patchRes = await orgPatch(new Request('http://localhost/api/org', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        accentColor: '#10b981',
+        signatoryTitle: 'Managing Director',
+        signatureUrl: 'https://cdn.example.com/sig.png',
+        stampUrl: 'https://cdn.example.com/stamp.png',
+        docFooterNote: 'Goods received in good condition',
+      }),
+    }));
+    expect(patchRes.status).toBe(200);
+
+    const fullRes = await orgGet(new Request('http://localhost/api/org'));
+    const fullJson = await fullRes.json();
+    expect(fullJson.accentColor).toBe('#10b981');
+    expect(fullJson.signatoryTitle).toBe('Managing Director');
+    expect(fullJson.signatureUrl).toBe('https://cdn.example.com/sig.png');
+    expect(fullJson.stampUrl).toBe('https://cdn.example.com/stamp.png');
+    expect(fullJson.docFooterNote).toBe('Goods received in good condition');
+
+    const pubRes = await orgGet(new Request('http://localhost/api/org?mode=public'));
+    const pubJson = await pubRes.json();
+    expect(pubJson.accentColor).toBe('#10b981');
+    for (const priv of ['signatoryTitle', 'signatureUrl', 'stampUrl', 'docFooterNote']) {
+      expect(priv in pubJson).toBe(false);
+    }
+
+    // Graceful fallback when new migration columns are not in DB yet
+    state.missingOrgColumns.add('accent_color');
+    state.missingOrgColumns.add('signatory_title');
+    state.missingOrgColumns.add('updated_at');
+    const updated = await updateOrg('org-alpha', {
+      name: 'อัลฟ่า แวร์เฮาส์ (อัปเดต)',
+      accentColor: '#f59e0b',
+      signatoryTitle: 'Director',
+    });
+    expect(updated).not.toBeNull();
+    expect(updated?.name).toBe('อัลฟ่า แวร์เฮาส์ (อัปเดต)');
   });
 });
