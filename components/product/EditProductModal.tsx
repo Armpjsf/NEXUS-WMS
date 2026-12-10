@@ -44,7 +44,7 @@ export default function EditProductModal({ isOpen, onClose, product, onSuccess }
         if (!isOpen) return;
 
         const urlParams = new URLSearchParams(window.location.search);
-        const branchId = urlParams.get('branchId') || 'hq';
+        const branchId = urlParams.get('branchId') || 'URT';
 
         fetch(getApiUrl(`/api/products/locations?branchId=${encodeURIComponent(branchId)}`), { cache: 'no-store' })
             .then(res => res.ok ? res.json() : { locations: [] })
@@ -64,7 +64,7 @@ export default function EditProductModal({ isOpen, onClose, product, onSuccess }
 
         try {
             const urlParams = new URLSearchParams(window.location.search);
-            const branchId = urlParams.get('branchId') || 'hq';
+            const branchId = urlParams.get('branchId') || 'URT';
 
             const body: any = {
                     branchId,

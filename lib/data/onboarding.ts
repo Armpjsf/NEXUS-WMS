@@ -140,34 +140,34 @@ export async function onboardOrganization(input: OnboardInput): Promise<OnboardR
     orgId = String(org.id);
   }
 
-  // 2) HQ branch (idempotent check if resuming)
-  let hqExists = false;
+  // 2) Default branch (idempotent check if resuming)
+  let defaultBranchExists = false;
   if (resumed) {
-    const { data: existingHq, error: hqCheckErr } = await admin
+    const { data: existingBranch, error: branchCheckErr } = await admin
       .from('branches')
       .select('id')
       .eq('org_id', orgId)
-      .eq('code', 'HQ')
+      .eq('code', 'URT')
       .maybeSingle();
-    if (hqCheckErr) {
-      return { ok: false, stepFailed: 'branch', error: hqCheckErr.message, orgId };
+    if (branchCheckErr) {
+      return { ok: false, stepFailed: 'branch', error: branchCheckErr.message, orgId };
     }
-    hqExists = Boolean(existingHq);
+    defaultBranchExists = Boolean(existingBranch);
   }
 
-  if (!hqExists) {
+  if (!defaultBranchExists) {
     const { error: branchErr } = await admin.from('branches').insert({
       org_id: orgId,
-      code: 'HQ',
-      name: 'สำนักงานใหญ่ (HQ)',
-      color: 'indigo',
+      code: 'URT',
+      name: 'สาขาสุราษฎร์ธานี (URT)',
+      color: 'teal',
     });
     if (branchErr) {
       const rolledBack = !resumed ? await rollbackPartialOrganization(admin, orgId) : false;
       return {
         ok: false,
         stepFailed: 'branch',
-        error: branchErr.message || 'สร้างสาขา HQ ไม่สำเร็จ',
+        error: branchErr.message || 'สร้างสาขาเริ่มต้นไม่สำเร็จ',
         rolledBack,
       };
     }

@@ -126,7 +126,7 @@ export default function Dashboard() {
         setLoading(true);
 
         const urlParams = new URLSearchParams(window.location.search);
-        const branchId = urlParams.get('branchId') || 'hq';
+        const branchId = urlParams.get('branchId') || 'URT';
 
         const params = new URLSearchParams();
         if (startDate) params.append('startDate', startDate);

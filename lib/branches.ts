@@ -16,22 +16,44 @@ const MAIN_SHEET_ID = process.env.SPREADSHEET_ID || '1Jp9sM6b...'; // Fallback w
 
 export const BRANCHES: Branch[] = [
     {
-        id: 'hq',
-        name: 'สำนักงานใหญ่ (HQ)',
-        spreadsheetId: process.env.SPREADSHEET_ID || '', 
-        inventorySpreadsheetId: process.env.PRODUCT_SPREADSHEET_ID || process.env.SPREADSHEET_ID || '',
-        color: 'indigo'
-    },
-    {
-        id: 'branch-2',
-        name: 'สาขา 2 (Rangsit)',
+        id: 'URT',
+        name: 'สาขาสุราษฎร์ธานี (URT)',
         spreadsheetId: process.env.SPREADSHEET_ID || '',
         inventorySpreadsheetId: process.env.PRODUCT_SPREADSHEET_ID || process.env.SPREADSHEET_ID || '',
-        color: 'rose'
+        color: 'teal'
+    },
+    {
+        id: 'PTE',
+        name: 'สาขาปทุมธานี (PTE)',
+        spreadsheetId: process.env.SPREADSHEET_ID || '',
+        inventorySpreadsheetId: process.env.PRODUCT_SPREADSHEET_ID || process.env.SPREADSHEET_ID || '',
+        color: 'blue'
+    },
+    {
+        id: 'SKN',
+        name: 'สาขาสมุทรสาคร (SKN)',
+        spreadsheetId: process.env.SPREADSHEET_ID || '',
+        inventorySpreadsheetId: process.env.PRODUCT_SPREADSHEET_ID || process.env.SPREADSHEET_ID || '',
+        color: 'emerald'
+    },
+    {
+        id: 'ESA',
+        name: 'สาขาระนอง (ESA)',
+        spreadsheetId: process.env.SPREADSHEET_ID || '',
+        inventorySpreadsheetId: process.env.PRODUCT_SPREADSHEET_ID || process.env.SPREADSHEET_ID || '',
+        color: 'amber'
+    },
+    {
+        id: 'CNX',
+        name: 'สาขาเชียงใหม่ (CNX)',
+        spreadsheetId: process.env.SPREADSHEET_ID || '',
+        inventorySpreadsheetId: process.env.PRODUCT_SPREADSHEET_ID || process.env.SPREADSHEET_ID || '',
+        color: 'violet'
     }
 ];
 
-export const getBranch = (id: string) => BRANCHES.find(b => b.id === id) || BRANCHES[0];
+export const getBranch = (id: string) =>
+    BRANCHES.find(b => b.id.toLowerCase() === String(id || '').toLowerCase()) || BRANCHES[0];
 
 export async function addBranch(
     orgId: string,

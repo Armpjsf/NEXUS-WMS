@@ -38,7 +38,7 @@ export function mapTransfer(r: any): StockTransfer {
     id: r.id,
     orgId: r.org_id || '',
     transferNo: r.transfer_no || '',
-    fromBranchId: r.from_branch_id || r.from_branch || 'hq',
+    fromBranchId: r.from_branch_id || r.from_branch || 'URT',
     toBranchId: r.to_branch_id || r.to_branch || '',
     status: r.status || 'DRAFT',
     items,
@@ -137,8 +137,8 @@ export async function updateTransferStatus(
     : typeof existing.items === 'string'
       ? JSON.parse(existing.items || '[]')
       : [];
-  const fromBranch = existing.from_branch || existing.from_branch_id || 'HQ';
-  const toBranch = existing.to_branch || existing.to_branch_id || 'MAIN';
+  const fromBranch = existing.from_branch || existing.from_branch_id || 'URT';
+  const toBranch = existing.to_branch || existing.to_branch_id || 'URT';
   const actor = approvedBy || existing.created_by || 'System';
 
   const patch: Record<string, any> = { status: newStatus };
@@ -236,7 +236,7 @@ export async function updateTransferStatus(
     for (const item of items) {
       const qty = Number(item.qty || 0);
       if (!item.sku || qty <= 0) continue;
-      await binAdd(orgId, item.sku, fromBranch || 'HQ', qty, {
+      await binAdd(orgId, item.sku, fromBranch || 'URT', qty, {
         docRef: existing.transfer_no,
         party: toBranch,
       });
@@ -246,7 +246,7 @@ export async function updateTransferStatus(
         product_name: item.name || item.sku,
         type: 'IN',
         qty,
-        location: fromBranch || 'HQ',
+        location: fromBranch || 'URT',
         doc_ref: existing.transfer_no,
         notes: 'Transfer Reversal (Cancelled) from ' + toBranch,
         user_name: actor,

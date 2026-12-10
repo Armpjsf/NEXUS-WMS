@@ -41,8 +41,8 @@ export default function StitchDockMatrix({ movements = [] }: StitchDockMatrixPro
     (async () => {
       try {
         const branchId = typeof window !== 'undefined'
-          ? (new URLSearchParams(window.location.search).get('branchId') || 'hq')
-          : 'hq';
+          ? (new URLSearchParams(window.location.search).get('branchId') || 'URT')
+          : 'URT';
         const res = await fetch(getApiUrl(`/api/dock-bays?branchId=${branchId}`), { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();

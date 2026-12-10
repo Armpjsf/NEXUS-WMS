@@ -89,7 +89,7 @@ export function ProductModal({ isOpen, onClose, product, onSuccess, onOpenImport
         if (!isOpen) return;
 
         const urlParams = new URLSearchParams(window.location.search);
-        const branchId = urlParams.get('branchId') || 'hq';
+        const branchId = urlParams.get('branchId') || 'URT';
 
         fetch(`/api/products/locations?branchId=${encodeURIComponent(branchId)}`, { cache: 'no-store' })
             .then(res => res.ok ? res.json() : { locations: [] })
@@ -127,7 +127,7 @@ export function ProductModal({ isOpen, onClose, product, onSuccess, onOpenImport
         setLoading(true);
         try {
             const urlParams = new URLSearchParams(window.location.search);
-            const branchId = urlParams.get('branchId') || 'hq';
+            const branchId = urlParams.get('branchId') || 'URT';
 
             // Edit -> /api/products/update (maps camelCase -> snake_case, matches by sku/name)
             // Add  -> /api/products (POST upsert)

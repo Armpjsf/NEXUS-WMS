@@ -26,8 +26,8 @@ export default function BranchSelector() {
     const [loading, setLoading] = useState(true);
     
     // Default Fallback: URT to match TMS Surat Thani
-    const defaultCode = (process.env.NEXT_PUBLIC_DEFAULT_BRANCH_CODE || 'MAIN').trim();
-    const defaultBranch = { id: defaultCode, name: defaultCode === 'MAIN' ? 'สาขาหลัก (MAIN)' : `สาขา (${defaultCode})`, color: 'teal', spreadsheetId: '' };
+    const defaultCode = (process.env.NEXT_PUBLIC_DEFAULT_BRANCH_CODE || 'URT').trim();
+    const defaultBranch = { id: defaultCode, name: defaultCode === 'URT' ? 'สาขาสุราษฎร์ธานี (URT)' : `สาขา (${defaultCode})`, color: 'teal', spreadsheetId: '' };
 
     useEffect(() => {
         // Skip fetch if not authenticated
@@ -72,8 +72,8 @@ export default function BranchSelector() {
     useEffect(() => {
         if (!loading && visibleBranches.length > 0) {
             const isAllowed = visibleBranches.some(b => b.id === currentBranchId);
-            // If current ID is not allowed (and not 'hq' fallback if hq is allowed? No, strict check)
-            // Exception: If currentBranchId is 'hq' and user has access to it, it's fine.
+            // Redirect to first allowed branch if currentBranchId is not permitted.
+            // (Strictly enforce allowedBranches for non-wildcard users.)
             // If user DOES NOT have access to currentBranchId, switch to first allowed.
             
             if (!isAllowed) {

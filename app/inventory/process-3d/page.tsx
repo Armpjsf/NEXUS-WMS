@@ -49,9 +49,9 @@ function Process3DContent() {
   const fromUrl = searchParams.get('branchId') || '';
 
   const [branches, setBranches] = useState<BranchOption[]>([
-    { id: 'hq', name: 'สำนักงานใหญ่ (HQ)' },
+    { id: 'URT', name: 'สาขาสุราษฎร์ธานี (URT)' },
   ]);
-  const [currentBranch, setCurrentBranch] = useState<string>(fromUrl || 'hq');
+  const [currentBranch, setCurrentBranch] = useState<string>(fromUrl || 'URT');
 
   useEffect(() => {
     let cancelled = false;
@@ -59,25 +59,23 @@ function Process3DContent() {
       .then((r) => (r.ok ? r.json() : []))
       .then((list: any[]) => {
         if (cancelled) return;
-        const parsed: BranchOption[] = [
-          { id: 'hq', name: 'สำนักงานใหญ่ (HQ)' },
-          ...(Array.isArray(list)
-            ? list
-                .filter((b) => b && (b.id || b.code) && String(b.id || b.code).toLowerCase() !== 'hq')
-                .map((b) => ({
-                  id: String(b.id || b.code),
-                  name: String(b.name || b.id || b.code),
-                }))
-            : []),
-        ];
-        setBranches(parsed);
+        const parsed: BranchOption[] = Array.isArray(list)
+          ? list
+              .filter((b) => b && (b.id || b.code))
+              .map((b) => ({
+                id: String(b.id || b.code),
+                name: String(b.name || b.id || b.code),
+              }))
+          : [];
+        if (parsed.length > 0) {
+          setBranches(parsed);
+        }
 
         if (fromUrl) {
           setCurrentBranch(fromUrl);
         } else {
-          // Prefer fmc or first configured branch if available, otherwise hq
+          // Prefer URT or first configured branch if available
           const preferred =
-            parsed.find((b) => b.id.toLowerCase() === 'fmc') ||
             parsed.find((b) => b.id.toLowerCase() === 'urt') ||
             parsed[0];
           if (preferred) setCurrentBranch(preferred.id);

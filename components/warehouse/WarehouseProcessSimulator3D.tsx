@@ -1319,7 +1319,7 @@ function driveForklift(root: THREE.Group, x: number, z: number, dt: number) {
 }
 
 export default function WarehouseProcessSimulator3D({
-  branchId = 'hq',
+  branchId = 'URT',
   defaultTheme = 'light',
 }: {
   branchId?: string;
@@ -1376,7 +1376,7 @@ export default function WarehouseProcessSimulator3D({
   // Fetch actual layout, branch products, extra locations, transactions, and real WMS orders
   const loadWarehouseData = useCallback(() => {
     setLoadingLayout(true);
-    const bParam = encodeURIComponent(branchId || 'hq');
+    const bParam = encodeURIComponent(branchId || 'URT');
     Promise.all([
       fetch(getApiUrl(`/api/warehouse/layout?branchId=${bParam}`))
         .then((r) => (r.ok ? r.json() : null))

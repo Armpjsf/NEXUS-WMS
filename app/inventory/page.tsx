@@ -143,7 +143,7 @@ function InventoryContent() {
   const fetchData = () => {
     setLoading(true);
     const urlParams = new URLSearchParams(window.location.search);
-    const branchId = urlParams.get('branchId') || 'hq';
+    const branchId = urlParams.get('branchId') || 'URT';
     const url = getApiUrl(`/api/products?branchId=${branchId}`);
 
     fetch(url)

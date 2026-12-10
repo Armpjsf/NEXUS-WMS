@@ -10,7 +10,23 @@ export async function GET(request: Request) {
   try {
     const orgId = await getCurrentOrgId();
     const { searchParams } = new URL(request.url);
-    const branchId = searchParams.get('branchId');
+    const branchParam = searchParams.get('branchId');
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    let resolvedBranchUuid: string | null = null;
+    if (branchParam && branchParam.toUpperCase() !== 'ALL') {
+      if (UUID_RE.test(branchParam)) {
+        resolvedBranchUuid = branchParam;
+      } else {
+        const { data: br } = await supabase
+          .from('branches')
+          .select('id')
+          .eq('org_id', orgId)
+          .ilike('code', branchParam)
+          .maybeSingle();
+        resolvedBranchUuid = br?.id || null;
+      }
+    }
 
     let query = supabase
       .from('dock_bays')
@@ -19,7 +35,7 @@ export async function GET(request: Request) {
       .order('sort_order', { ascending: true })
       .order('name', { ascending: true });
 
-    if (branchId && branchId !== 'hq') query = query.eq('branch_id', branchId);
+    if (resolvedBranchUuid) query = query.eq('branch_id', resolvedBranchUuid);
 
     const { data, error } = await query;
     if (error) throw error;

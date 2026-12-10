@@ -15,8 +15,8 @@ export async function GET() {
     const activeCount = products.filter((p) => p.status !== 'Inactive' && p.status !== 'INACTIVE').length;
 
     const mainBranch = {
-      id: 'HQ',
-      name: 'คลังหลัก (Main Warehouse)',
+      id: 'ALL',
+      name: 'ภาพรวมคลังสินค้าทุกสาขา (All Branches)',
       color: '#0ea5e9',
       totalStock,
       totalValue,
