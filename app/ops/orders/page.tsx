@@ -36,6 +36,7 @@ import { exportToExcel } from '@/lib/export/excel';
 import DualSignatureModal, { DeliveryDestination, QCSignatures } from '@/components/orders/DualSignatureModal';
 import { errorMessage } from '@/lib/errors';
 import { isCompanyFleetCarrier } from '@/lib/tms-carrier';
+import { WMS_BRANCH_EVENT, getClientBranchId } from '@/lib/branchClient';
 
 type Status = 'NEW' | 'PICKING' | 'PICKED' | 'PACKED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
 
@@ -146,6 +147,22 @@ export default function OrdersPage() {
   const { data: session } = useSession();
   const isManagement = ['Super Admin', 'Admin', 'Manager'].includes(session?.user?.role || '');
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [branchId, setBranchId] = useState<string>('');
+
+  useEffect(() => {
+    setBranchId(getClientBranchId());
+    const onBranch = (e: Event) => {
+      const next = (e as CustomEvent<{ branchId?: string }>).detail?.branchId;
+      setBranchId(next || getClientBranchId());
+    };
+    const onPop = () => setBranchId(getClientBranchId());
+    window.addEventListener(WMS_BRANCH_EVENT, onBranch);
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener(WMS_BRANCH_EVENT, onBranch);
+      window.removeEventListener('popstate', onPop);
+    };
+  }, []);
 
   const toggleSelectOrder = (id: string) => {
     setSelectedOrderIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -162,10 +179,12 @@ export default function OrdersPage() {
   });
 
   const load = useCallback(async () => {
+    const activeBranch = branchId || getClientBranchId();
+    if (!activeBranch) return;
     setLoading(true);
     try {
       const [resOrders, resCarriers] = await Promise.all([
-        fetch('/api/orders', { cache: 'no-store' }),
+        fetch(`/api/orders?branchId=${encodeURIComponent(activeBranch)}`, { cache: 'no-store' }),
         fetch('/api/carriers', { cache: 'no-store' }),
       ]);
       const jsonOrders = await resOrders.json();
@@ -177,11 +196,11 @@ export default function OrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [branchId]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (branchId) load();
+  }, [branchId, load]);
 
   const syncTms = async (orderId: string) => {
     setSyncingId(orderId);
@@ -1325,8 +1344,9 @@ function CreateOrderModal({
   const [customQty, setCustomQty] = useState(1);
 
   useEffect(() => {
+    const activeBranch = getClientBranchId();
     Promise.all([
-      fetch('/api/products', { cache: 'no-store' }).then((r) => r.json()),
+      fetch(`/api/products?branchId=${encodeURIComponent(activeBranch)}&scope=catalog`, { cache: 'no-store' }).then((r) => r.json()),
       fetch('/api/customers', { cache: 'no-store' }).then((r) => r.json()),
     ])
       .then(([dProd, dCust]) => {
@@ -1428,13 +1448,8 @@ function CreateOrderModal({
     }
     setSaving(true);
     try {
-      // Tag the order with the branch currently selected in the URL so shipped
-      // orders route to the right branch (in TMS too). Empty = no branch.
-      const defaultBranch = (process.env.NEXT_PUBLIC_DEFAULT_BRANCH_CODE || '').trim();
-      const branchCode =
-        typeof window !== 'undefined'
-          ? new URLSearchParams(window.location.search).get('branchId') || defaultBranch
-          : defaultBranch;
+      // Tag the order with the active branch (URL -> localStorage -> cookie -> default).
+      const branchCode = getClientBranchId();
       const isCompanyFleet = isCompanyFleetCarrier(carrier);
 
       const finalDestinations = multiDrop
@@ -2176,7 +2191,8 @@ function EditOrderModal({
   // Autocomplete catalog from master products
   const [catalog, setCatalog] = useState<{ id: string; name: string; price?: number; location?: string }[]>([]);
   useEffect(() => {
-    fetch('/api/products')
+    const activeBranch = getClientBranchId();
+    fetch(`/api/products?branchId=${encodeURIComponent(activeBranch)}&scope=catalog`)
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => {
         if (Array.isArray(data)) setCatalog(data);

@@ -40,6 +40,7 @@ import toast from 'react-hot-toast';
 import { usePdaScanner } from '@/hooks/usePdaScanner';
 import CameraScannerModal from '@/components/CameraScannerModal';
 import { errorMessage } from '@/lib/errors';
+import { WMS_BRANCH_EVENT, getClientBranchId } from '@/lib/branchClient';
 
 export default function InventoryPage() {
   return (
@@ -69,6 +70,26 @@ function InventoryContent() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isHistoryImportOpen, setIsHistoryImportOpen] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const urlBranch = searchParams.get('branchId');
+  const [branchId, setBranchId] = useState<string>('');
+
+  useEffect(() => {
+    setBranchId(getClientBranchId(urlBranch));
+  }, [urlBranch]);
+
+  useEffect(() => {
+    const onBranch = (e: Event) => {
+      const next = (e as CustomEvent<{ branchId?: string }>).detail?.branchId;
+      setBranchId(next || getClientBranchId());
+    };
+    const onPop = () => setBranchId(getClientBranchId());
+    window.addEventListener(WMS_BRANCH_EVENT, onBranch);
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener(WMS_BRANCH_EVENT, onBranch);
+      window.removeEventListener('popstate', onPop);
+    };
+  }, []);
 
   const seedDemoProducts = async () => {
     setSeeding(true);
@@ -140,13 +161,13 @@ function InventoryContent() {
      setFilterMovement(m || 'ALL');
   }, [searchParams]);
 
-  const fetchData = () => {
+  const fetchData = (targetBranch?: unknown) => {
+    const explicit = typeof targetBranch === 'string' ? targetBranch : '';
+    const activeBranch = explicit || branchId || getClientBranchId(urlBranch);
     setLoading(true);
-    const urlParams = new URLSearchParams(window.location.search);
-    const branchId = urlParams.get('branchId') || 'URT';
-    const url = getApiUrl(`/api/products?branchId=${branchId}`);
+    const url = getApiUrl(`/api/products?branchId=${encodeURIComponent(activeBranch)}`);
 
-    fetch(url)
+    fetch(url, { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
@@ -171,8 +192,9 @@ function InventoryContent() {
   };
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    if (!branchId) return;
+    fetchData(branchId);
+  }, [branchId]);
 
   // Helper to normalize status
   const isInactive = (status: string) => {

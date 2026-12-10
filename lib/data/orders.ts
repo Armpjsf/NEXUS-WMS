@@ -255,14 +255,22 @@ async function nextOrderNo(): Promise<string> {
   return nextDocNumber('ORD', { existing: { table: 'outbound_orders', column: 'order_no' } });
 }
 
-export async function listOrders(opts: { status?: string; limit?: number } = {}): Promise<OutboundOrder[]> {
+export async function listOrders(opts: { status?: string; limit?: number; branchCode?: string } = {}): Promise<OutboundOrder[]> {
   const orgId = await getCurrentOrgId();
+  const branchCode = (opts.branchCode || '').trim().toUpperCase();
   // Page past Supabase's 1000-row cap so the whole history (incl. migrated
   // DELIVERED orders) is returned. A caller can still cap with opts.limit.
   const rows = await fetchAllRows((from, to) => {
     let q = supabase.from('outbound_orders').select('*').eq('org_id', orgId)
       .order('created_at', { ascending: false }).range(from, to);
     if (opts.status) q = q.eq('status', opts.status);
+    if (branchCode && branchCode !== 'ALL') {
+      if (branchCode === 'URT') {
+        q = q.or('branch_code.ilike.URT,branch_code.is.null,branch_code.eq.');
+      } else {
+        q = q.ilike('branch_code', branchCode);
+      }
+    }
     return q;
   });
   const capped = opts.limit ? rows.slice(0, opts.limit) : rows;

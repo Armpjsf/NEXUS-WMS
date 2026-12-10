@@ -1,96 +1,153 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Store, ChevronDown, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'framer-motion';
 
-// ... imports
 import { getApiUrl } from '@/lib/config';
+import {
+    WMS_BRANCH_STORAGE_KEY,
+    DEFAULT_BRANCH_CODE,
+    readBranchCookie,
+    persistClientBranch,
+} from '@/lib/branchClient';
 
 interface BranchConfig {
     id: string;
     name: string;
-    spreadsheetId: string;
+    spreadsheetId?: string;
     color: string;
 }
 
 export default function BranchSelector() {
-    const { data: session } = useSession();
+    const { data: session, status } = useSession();
     const router = useRouter();
+    const pathname = usePathname();
     const searchParams = useSearchParams();
     const [isOpen, setIsOpen] = useState(false);
     const [branches, setBranches] = useState<BranchConfig[]>([]);
     const [loading, setLoading] = useState(true);
-    
+    const [hydrated, setHydrated] = useState(false);
+
     // Default Fallback: URT to match TMS Surat Thani
-    const defaultCode = (process.env.NEXT_PUBLIC_DEFAULT_BRANCH_CODE || 'URT').trim();
-    const defaultBranch = { id: defaultCode, name: defaultCode === 'URT' ? 'สาขาสุราษฎร์ธานี (URT)' : `สาขา (${defaultCode})`, color: 'teal', spreadsheetId: '' };
+    const defaultCode = DEFAULT_BRANCH_CODE;
+    const defaultBranch: BranchConfig = useMemo(() => ({
+        id: defaultCode,
+        name: defaultCode === 'URT' ? 'สาขาสุราษฎร์ธานี (URT)' : `สาขา (${defaultCode})`,
+        color: 'teal',
+        spreadsheetId: '',
+    }), [defaultCode]);
+
+    const urlBranch = (searchParams.get('branchId') || '').trim();
+    const [selectedBranch, setSelectedBranch] = useState<string>(urlBranch || defaultCode);
+
+    // Hydrate selectedBranch from URL -> localStorage -> cookie -> defaultCode
+    useEffect(() => {
+        if (urlBranch) {
+            setSelectedBranch(urlBranch);
+            persistClientBranch(urlBranch, false);
+            setHydrated(true);
+            return;
+        }
+        let resolved = '';
+        try {
+            resolved = (localStorage.getItem(WMS_BRANCH_STORAGE_KEY) || '').trim();
+        } catch {
+            // ignore
+        }
+        if (!resolved) {
+            resolved = readBranchCookie();
+        }
+        setSelectedBranch(resolved || defaultCode);
+        setHydrated(true);
+    }, [urlBranch, defaultCode]);
 
     useEffect(() => {
-        // Skip fetch if not authenticated
+        if (status === 'loading') return;
+
         if (!session?.user) {
             setBranches([defaultBranch]);
             setLoading(false);
             return;
         }
 
+        let cancelled = false;
         fetch(getApiUrl('/api/branches'))
             .then(res => {
                 if (!res.ok) return [defaultBranch];
                 return res.json();
             })
             .then(data => {
+                if (cancelled) return;
                 if (Array.isArray(data) && data.length > 0) {
                     setBranches(data);
                 } else {
-                    setBranches([defaultBranch]); 
+                    setBranches([defaultBranch]);
                 }
                 setLoading(false);
             })
             .catch(() => {
+                if (cancelled) return;
                 setBranches([defaultBranch]);
                 setLoading(false);
             });
-    }, [session]);
+        return () => { cancelled = true; };
+    }, [session, status, defaultBranch]);
 
     // Filter Branches based on Permission
-    const allowedBranches = session?.user?.allowedBranches || ['*']; // Default * if not loaded yet
-    
-    const visibleBranches = branches.filter(b => {
+    const allowedBranches = session?.user?.allowedBranches || ['*'];
+
+    const visibleBranches = useMemo(() => branches.filter(b => {
         if (allowedBranches.includes('*')) return true;
         return allowedBranches.includes(b.id);
-    });
+    }), [branches, allowedBranches]);
 
-    const currentBranchId = searchParams.get('branchId') || defaultCode;
-    // Use visibleBranches to determine current branch display
-    const currentBranch = visibleBranches.find(b => b.id === currentBranchId) || visibleBranches[0] || defaultBranch;
+    const currentBranchId = urlBranch || selectedBranch || defaultCode;
+    const currentBranch =
+        visibleBranches.find(b => b.id.toUpperCase() === currentBranchId.toUpperCase()) ||
+        visibleBranches[0] ||
+        defaultBranch;
 
-    // Auto-Redirect if on unauthorized branch
+    // Sync URL + enforce allowedBranches only after both branches and localStorage are ready
     useEffect(() => {
-        if (!loading && visibleBranches.length > 0) {
-            const isAllowed = visibleBranches.some(b => b.id === currentBranchId);
-            // Redirect to first allowed branch if currentBranchId is not permitted.
-            // (Strictly enforce allowedBranches for non-wildcard users.)
-            // If user DOES NOT have access to currentBranchId, switch to first allowed.
-            
-            if (!isAllowed) {
-                 const firstAllowed = visibleBranches[0];
-                 if (firstAllowed) {
-                     const params = new URLSearchParams(searchParams.toString());
-                     params.set('branchId', firstAllowed.id);
-                     router.push(`?${params.toString()}`);
-                 }
+        if (loading || !hydrated || visibleBranches.length === 0) return;
+
+        const matched = visibleBranches.find(
+            b => b.id.toUpperCase() === currentBranchId.toUpperCase()
+        );
+
+        if (!matched) {
+            const firstAllowed = visibleBranches[0];
+            if (firstAllowed) {
+                setSelectedBranch(firstAllowed.id);
+                persistClientBranch(firstAllowed.id, true);
+                const params = new URLSearchParams(searchParams.toString());
+                params.set('branchId', firstAllowed.id);
+                router.replace(`${pathname}?${params.toString()}`);
             }
+            return;
         }
-    }, [loading, visibleBranches, currentBranchId, router, searchParams]);
+
+        if (!urlBranch) {
+            persistClientBranch(matched.id, true);
+            const params = new URLSearchParams(searchParams.toString());
+            params.set('branchId', matched.id);
+            router.replace(`${pathname}?${params.toString()}`);
+        } else {
+            persistClientBranch(matched.id, false);
+        }
+    }, [loading, hydrated, visibleBranches, currentBranchId, urlBranch, pathname, router, searchParams]);
 
     const handleSelect = (branchId: string) => {
+        setSelectedBranch(branchId);
+        persistClientBranch(branchId, true);
         const params = new URLSearchParams(searchParams.toString());
         params.set('branchId', branchId);
-        router.push(`?${params.toString()}`);
+        router.replace(`${pathname}?${params.toString()}`);
+        router.refresh();
         setIsOpen(false);
     };
 
@@ -98,7 +155,7 @@ export default function BranchSelector() {
 
     return (
         <div className="relative z-50">
-            <button 
+            <button
                 onClick={() => setIsOpen(!isOpen)}
                 className="w-full flex items-center justify-between p-2.5 bg-[#090f15] border border-[#30353d] rounded-lg hover:border-[#facc15]/60 transition-all shadow-sm group"
             >
@@ -121,8 +178,8 @@ export default function BranchSelector() {
             <AnimatePresence>
                 {isOpen && (
                     <>
-                        <div 
-                            className="fixed inset-0 z-40" 
+                        <div
+                            className="fixed inset-0 z-40"
                             onClick={() => setIsOpen(false)}
                         />
                         <motion.div
@@ -131,30 +188,33 @@ export default function BranchSelector() {
                             exit={{ opacity: 0, y: -5 }}
                             className="absolute top-full left-0 right-0 mt-1.5 bg-[#171c23] rounded-lg shadow-2xl border border-[#30353d] overflow-hidden z-50 max-h-60 overflow-y-auto font-mono text-xs"
                         >
-                            {visibleBranches.map((branch) => (
-                                <button
-                                    key={branch.id}
-                                    onClick={() => handleSelect(branch.id)}
-                                    className="w-full flex items-center justify-between p-2.5 hover:bg-[#252a32] transition-colors text-left border-b border-[#30353d]/30"
-                                >
-                                    <div className="flex items-center gap-2.5">
-                                        <div className={cn(
-                                            "w-2 h-2 rounded-full",
-                                            currentBranchId === branch.id ? "bg-[#facc15]" : "bg-[#4cd7f6]"
-                                        )} />
-                                        <span className={cn(
-                                            "font-semibold transition-colors",
-                                            currentBranchId === branch.id ? "text-[#facc15]" : "text-[#dee2ec]"
-                                        )}>
-                                            {branch.name}
-                                        </span>
-                                    </div>
-                                    {currentBranchId === branch.id && (
-                                        <Check className="w-3.5 h-3.5 text-[#facc15]" />
-                                    )}
-                                </button>
-                            ))}
-                            
+                            {visibleBranches.map((branch) => {
+                                const isSelected = currentBranch.id.toUpperCase() === branch.id.toUpperCase();
+                                return (
+                                    <button
+                                        key={branch.id}
+                                        onClick={() => handleSelect(branch.id)}
+                                        className="w-full flex items-center justify-between p-2.5 hover:bg-[#252a32] transition-colors text-left border-b border-[#30353d]/30"
+                                    >
+                                        <div className="flex items-center gap-2.5">
+                                            <div className={cn(
+                                                "w-2 h-2 rounded-full",
+                                                isSelected ? "bg-[#facc15]" : "bg-[#4cd7f6]"
+                                            )} />
+                                            <span className={cn(
+                                                "font-semibold transition-colors",
+                                                isSelected ? "text-[#facc15]" : "text-[#dee2ec]"
+                                            )}>
+                                                {branch.name}
+                                            </span>
+                                        </div>
+                                        {isSelected && (
+                                            <Check className="w-3.5 h-3.5 text-[#facc15]" />
+                                        )}
+                                    </button>
+                                );
+                            })}
+
                             {/* Quick Link to Manage */}
                             <button
                                 onClick={() => {

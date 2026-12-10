@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Truck, Clock, Box, ArrowDownToLine, ArrowUpFromLine, ExternalLink } from 'lucide-react';
 import { getApiUrl } from '@/lib/config';
+import { WMS_BRANCH_EVENT, getClientBranchId } from '@/lib/branchClient';
 
 interface Movement {
   id?: string | number;
@@ -30,20 +31,34 @@ interface Bay {
 interface StitchDockMatrixProps {
   /** รายการเคลื่อนไหวจริงจาก /api/dashboard (recentTransactions) */
   movements?: Movement[];
+  branchId?: string;
 }
 
-export default function StitchDockMatrix({ movements = [] }: StitchDockMatrixProps) {
+export default function StitchDockMatrix({ movements = [], branchId: propBranchId }: StitchDockMatrixProps) {
   const logs = movements.slice(0, 8);
   const [bays, setBays] = useState<Bay[]>([]);
+  const [activeBranchId, setActiveBranchId] = useState<string>(propBranchId || '');
 
   useEffect(() => {
+    setActiveBranchId(propBranchId || getClientBranchId());
+  }, [propBranchId]);
+
+  useEffect(() => {
+    const onBranch = (e: Event) => {
+      const next = (e as CustomEvent<{ branchId?: string }>).detail?.branchId;
+      setActiveBranchId(next || getClientBranchId());
+    };
+    window.addEventListener(WMS_BRANCH_EVENT, onBranch);
+    return () => window.removeEventListener(WMS_BRANCH_EVENT, onBranch);
+  }, []);
+
+  useEffect(() => {
+    const resolvedBranch = propBranchId || activeBranchId || getClientBranchId();
+    if (!resolvedBranch) return;
     let active = true;
     (async () => {
       try {
-        const branchId = typeof window !== 'undefined'
-          ? (new URLSearchParams(window.location.search).get('branchId') || 'URT')
-          : 'URT';
-        const res = await fetch(getApiUrl(`/api/dock-bays?branchId=${branchId}`), { cache: 'no-store' });
+        const res = await fetch(getApiUrl(`/api/dock-bays?branchId=${encodeURIComponent(resolvedBranch)}`), { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
         if (active) setBays(data.bays || []);
@@ -52,7 +67,7 @@ export default function StitchDockMatrix({ movements = [] }: StitchDockMatrixPro
       }
     })();
     return () => { active = false; };
-  }, []);
+  }, [propBranchId, activeBranchId]);
 
   // When no bays are configured, do not waste 2/3 screen space
   if (bays.length === 0) {

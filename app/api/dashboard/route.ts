@@ -4,6 +4,12 @@ import { getCurrentOrgId } from '@/lib/orgContext';
 import { fetchAllRows } from '@/lib/data/fetchAll';
 import { errorMessage } from '@/lib/errors';
 import { bkkDay } from '@/lib/ledger';
+import {
+    resolveBranchFromRequest,
+    getActiveBranchCodes,
+    isTxInBranch,
+    getBranchStockSnapshot,
+} from '@/lib/branches';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,16 +23,55 @@ export async function GET(request: Request) {
         const endDate = searchParams.get('endDate');
         const year1 = Number(searchParams.get('year1')) || new Date().getFullYear();
         const year2 = Number(searchParams.get('year2')) || year1 - 1;
+        const branch = await resolveBranchFromRequest(request, orgId);
+        const isScopedNonUrt = Boolean(branch.branchCode && branch.branchCode !== 'ALL' && !branch.isDefaultUrt);
 
-        // 1 & 2. Fetch Products and Movement History in parallel
-        const [prods, allTx] = await Promise.all([
+        // 1 & 2. Fetch Products, Movement History, and optional branch snapshot in parallel
+        const [prods, allTxRaw, allBranchCodes, branchSnapshot] = await Promise.all([
             fetchAllRows((f, t) => supabase
                 .from('products').select('*').eq('org_id', orgId).range(f, t)),
             fetchAllRows((f, t) => supabase
                 .from('stock_transactions')
                 .select('type, sku, product_name, qty, doc_ref, location, created_at, unit_price')
                 .eq('org_id', orgId).order('created_at', { ascending: false }).range(f, t)),
+            branch.branchCode && branch.branchCode !== 'ALL'
+                ? getActiveBranchCodes(orgId)
+                : Promise.resolve<string[]>([]),
+            isScopedNonUrt && branch.branchUuid
+                ? getBranchStockSnapshot(orgId, branch.branchUuid)
+                : Promise.resolve(null),
         ]);
+
+        const allTx = branch.branchCode && branch.branchCode !== 'ALL'
+            ? allTxRaw.filter(t => isTxInBranch(t, branch.branchCode!, allBranchCodes))
+            : allTxRaw;
+
+        let scopedProds = prods;
+        if (isScopedNonUrt) {
+            if (branchSnapshot) {
+                const masterBySku = new Map<string, any>();
+                for (const p of prods) {
+                    if (p.sku) masterBySku.set(p.sku, p);
+                }
+                scopedProds = [];
+                for (const [sku, entry] of branchSnapshot.bySku.entries()) {
+                    const master = masterBySku.get(sku);
+                    scopedProds.push({
+                        ...(master || {}),
+                        sku,
+                        name: master?.name || sku,
+                        category: master?.category || 'ทั่วไป',
+                        price: master?.price ?? 0,
+                        min_stock: master?.min_stock ?? 5,
+                        image_url: master?.image_url || '',
+                        stock: entry.qty,
+                        location: entry.location || master?.location || '',
+                    });
+                }
+            } else {
+                scopedProds = [];
+            }
+        }
 
         // Pre-index products by SKU/name and compute product KPIs in a single pass
         const prodBySku = new Map<string, any>();
@@ -35,14 +80,14 @@ export async function GET(request: Request) {
         const catMap: Record<string, number> = {};
         const lowStockCandidates: any[] = [];
 
-        const totalProducts = prods.length;
+        const totalProducts = scopedProds.length;
         let activeSkuCount = 0;
         let totalStock = 0;
         let totalValue = 0;
         let lowStockCount = 0;
         let outOfStockCount = 0;
 
-        for (const p of prods) {
+        for (const p of scopedProds) {
             const sku = p.sku;
             const stock = Number(p.stock || 0);
             const price = Number(p.price || 0);
@@ -155,7 +200,7 @@ export async function GET(request: Request) {
 
         // Aging: SKUs in stock with no OUT in the last 90 days
         let agingStockCount = 0;
-        for (const p of prods) {
+        for (const p of scopedProds) {
             if (Number(p.stock || 0) > 0 && (now - (lastOutBySku.get(p.sku) || 0)) > 90 * 864e5) {
                 agingStockCount++;
             }
@@ -234,7 +279,7 @@ export async function GET(request: Request) {
         };
 
         // 11. Forecast — burn rate from OUT over the last 90 days, days-to-stockout
-        const forecasts = prods
+        const forecasts = scopedProds
             .filter(p => Number(p.stock || 0) > 0 && (out90.get(p.sku) || 0) > 0)
             .map(p => {
                 const burnRate = (out90.get(p.sku) || 0) / WINDOW_DAYS;
@@ -250,6 +295,7 @@ export async function GET(request: Request) {
             .slice(0, 50);
 
         return NextResponse.json({
+            branchCode: branch.branchCode || 'URT',
             kpi: {
                 totalItems: totalProducts, totalStock, totalValue,
                 lowStock: lowStockCount, outOfStock: outOfStockCount,

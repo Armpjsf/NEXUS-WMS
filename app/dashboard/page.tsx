@@ -50,6 +50,7 @@ import StockDepletionChart from "@/components/StockDepletionChart";
 import { generateDepletionData } from "@/lib/forecast";
 import StitchDockMatrix from "@/components/dashboard/StitchDockMatrix";
 import { HYBRID_TOOLTIP_STYLE } from "@/lib/chartTheme";
+import { WMS_BRANCH_EVENT, getClientBranchId } from "@/lib/branchClient";
 
 // Lazy-load the heavy chart components
 const chartLoading = () => <div className="h-64 w-full rounded-2xl bg-slate-100 border border-slate-200 animate-pulse" />;
@@ -96,6 +97,22 @@ export default function Dashboard() {
   const [selectedForecastItem, setSelectedForecastItem] = useState<any>(null);
   const [activityDays, setActivityDays] = useState<7 | 30>(7);
   const [forecastHistory, setForecastHistory] = useState<Array<{ date: string; stock: number }>>([]);
+  const [branchId, setBranchId] = useState<string>("");
+
+  useEffect(() => {
+    setBranchId(getClientBranchId());
+    const onBranch = (e: Event) => {
+      const next = (e as CustomEvent<{ branchId?: string }>).detail?.branchId;
+      setBranchId(next || getClientBranchId());
+    };
+    const onPop = () => setBranchId(getClientBranchId());
+    window.addEventListener(WMS_BRANCH_EVENT, onBranch);
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener(WMS_BRANCH_EVENT, onBranch);
+      window.removeEventListener("popstate", onPop);
+    };
+  }, []);
 
   // Real 7-day stock history for the selected SKU (depletion chart).
   useEffect(() => {
@@ -120,13 +137,10 @@ export default function Dashboard() {
 
   useEffect(() => {
     async function fetchData() {
-      if (!startDate || !endDate) return;
+      if (!startDate || !endDate || !branchId) return;
 
       try {
         setLoading(true);
-
-        const urlParams = new URLSearchParams(window.location.search);
-        const branchId = urlParams.get('branchId') || 'URT';
 
         const params = new URLSearchParams();
         if (startDate) params.append('startDate', startDate);
@@ -149,6 +163,8 @@ export default function Dashboard() {
         setData(json);
         if (json?.forecasts?.length > 0) {
            setSelectedForecastItem(json.forecasts[0]);
+        } else {
+           setSelectedForecastItem(null);
         }
       } catch (error) {
         console.error('Failed to fetch dashboard data:', error);
@@ -158,7 +174,7 @@ export default function Dashboard() {
       }
     }
     fetchData();
-  }, [startDate, endDate, selectedYear1, selectedYear2]);
+  }, [startDate, endDate, selectedYear1, selectedYear2, branchId]);
 
   if (loading && !data && !startDate) {
     return (
@@ -923,7 +939,7 @@ export default function Dashboard() {
         {/* Dock & Activity Placement at Bottom of Operational Tab */}
         {activeTab === "operational" && (
           <motion.div variants={item} className="pt-2">
-            <StitchDockMatrix movements={data?.recentTransactions || []} />
+            <StitchDockMatrix movements={data?.recentTransactions || []} branchId={branchId} />
           </motion.div>
         )}
 

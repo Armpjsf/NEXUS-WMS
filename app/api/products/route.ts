@@ -8,10 +8,79 @@ import { resetBinsBulk } from '@/lib/stockLocations';
 import { fetchAllRows } from '@/lib/data/fetchAll';
 import { getReservedMap } from '@/lib/reservations';
 import { errorMessage } from '@/lib/errors';
+import { resolveBranchFromRequest, getBranchStockSnapshot } from '@/lib/branches';
 
 export async function GET(request: Request) {
   try {
     const orgId = await getCurrentOrgId();
+    const { searchParams } = new URL(request.url);
+    const scope = searchParams.get('scope');
+    const branch = await resolveBranchFromRequest(request, orgId);
+    const isScopedNonUrt = Boolean(branch.branchCode && branch.branchCode !== 'ALL' && !branch.isDefaultUrt);
+
+    if (isScopedNonUrt) {
+      const [products, snapshot] = await Promise.all([
+        fetchAllRows((f, t) => supabase.from('products').select('*')
+          .eq('org_id', orgId).order('created_at', { ascending: false }).range(f, t)),
+        branch.branchUuid
+          ? getBranchStockSnapshot(orgId, branch.branchUuid)
+          : Promise.resolve(null),
+      ]);
+
+      const mapped = mapProductRows(products);
+      if (scope === 'catalog') {
+        return NextResponse.json(mapped.map(p => {
+          const entry = snapshot?.bySku.get(p.id);
+          const stock = entry ? entry.qty : 0;
+          const reserved = entry ? entry.allocated : 0;
+          return {
+            ...p,
+            stock,
+            reserved,
+            available: stock - reserved,
+            location: entry?.location || p.location,
+          };
+        }));
+      }
+
+      if (!snapshot) {
+        return NextResponse.json([]);
+      }
+
+      const byId = new Map(mapped.map(p => [p.id, p]));
+      const branchProducts = [];
+      for (const [sku, entry] of snapshot.bySku.entries()) {
+        const base = byId.get(sku);
+        if (base) {
+          branchProducts.push({
+            ...base,
+            stock: entry.qty,
+            reserved: entry.allocated,
+            available: entry.qty - entry.allocated,
+            location: entry.location || base.location,
+          });
+        } else {
+          branchProducts.push({
+            id: sku,
+            name: sku,
+            category: 'General',
+            stock: entry.qty,
+            price: 0,
+            reserved: entry.allocated,
+            available: entry.qty - entry.allocated,
+            unit: 'pcs',
+            image: '',
+            status: 'ACTIVE',
+            minStock: 5,
+            location: entry.location || 'Unassigned',
+            owner: '',
+          });
+        }
+      }
+
+      return NextResponse.json(branchProducts);
+    }
+
     // Page past Supabase's 1000-row cap (a bare select silently truncated the list).
     const [products, reserved] = await Promise.all([
       fetchAllRows((f, t) => supabase.from('products').select('*')

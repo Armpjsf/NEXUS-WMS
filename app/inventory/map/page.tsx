@@ -46,6 +46,7 @@ import Warehouse2DPlan from '@/components/warehouse/Warehouse2DPlan';
 import WarehouseWizardModal from '@/components/warehouse/WarehouseWizardModal';
 import WarehouseBatchLabelModal from '@/components/warehouse/WarehouseBatchLabelModal';
 import { toast } from 'react-hot-toast';
+import { WMS_BRANCH_STORAGE_KEY, WMS_BRANCH_EVENT, readBranchCookie } from '@/lib/branchClient';
 
 type LayoutState = WarehouseLayout & { saved?: boolean; legacyFrom?: string | null };
 
@@ -73,10 +74,34 @@ export default function WarehouseMapPage() {
 function useMapBranch(): string | null {
   const searchParams = useSearchParams();
   const fromUrl = searchParams.get('branchId') || '';
+  const [eventBranch, setEventBranch] = useState<string>('');
   const [fallback, setFallback] = useState<string | null>(null);
 
   useEffect(() => {
-    if (fromUrl) return;
+    const onBranch = (e: Event) => {
+      const next = (e as CustomEvent<{ branchId?: string }>).detail?.branchId;
+      if (next) setEventBranch(next);
+    };
+    window.addEventListener(WMS_BRANCH_EVENT, onBranch);
+    return () => window.removeEventListener(WMS_BRANCH_EVENT, onBranch);
+  }, []);
+
+  useEffect(() => {
+    if (fromUrl || eventBranch) return;
+    try {
+      const stored = (localStorage.getItem(WMS_BRANCH_STORAGE_KEY) || '').trim();
+      if (stored) {
+        setFallback(stored);
+        return;
+      }
+    } catch {
+      // ignore
+    }
+    const cookieBranch = readBranchCookie();
+    if (cookieBranch) {
+      setFallback(cookieBranch);
+      return;
+    }
     let cancelled = false;
     fetch(getApiUrl('/api/branches'))
       .then(r => (r.ok ? r.json() : []))
@@ -88,9 +113,9 @@ function useMapBranch(): string | null {
       })
       .catch(() => !cancelled && setFallback('MAIN'));
     return () => { cancelled = true; };
-  }, [fromUrl]);
+  }, [fromUrl, eventBranch]);
 
-  return fromUrl || fallback;
+  return fromUrl || eventBranch || fallback;
 }
 
 function toModalBin(loose: LooseStock): MapBin {
@@ -187,20 +212,22 @@ function WarehouseMapContent() {
       if (cached.length > 0) setProducts(cached);
     };
     try {
+      const bParam = encodeURIComponent(branchId);
       const [prodRes, transRes, layoutRes, stockRes] = await Promise.all([
-        fetch(getApiUrl('/api/products')).catch(() => null),
-        fetch(getApiUrl('/api/transactions?limit=500')).catch(() => null),
-        fetch(getApiUrl(`/api/warehouse/layout?branchId=${encodeURIComponent(branchId)}`)).catch(() => null),
-        fetch(getApiUrl('/api/warehouse/bin-stock')).catch(() => null),
+        fetch(getApiUrl(`/api/products?branchId=${bParam}`), { cache: 'no-store' }).catch(() => null),
+        fetch(getApiUrl(`/api/transactions?limit=500&branchId=${bParam}`), { cache: 'no-store' }).catch(() => null),
+        fetch(getApiUrl(`/api/warehouse/layout?branchId=${bParam}`), { cache: 'no-store' }).catch(() => null),
+        fetch(getApiUrl(`/api/warehouse/bin-stock?branchId=${bParam}`), { cache: 'no-store' }).catch(() => null),
       ]);
 
       let prods: any[] = [];
       if (prodRes?.ok) {
         const data = await prodRes.json();
         if (Array.isArray(data)) prods = data;
+        setProducts(prods);
+      } else {
+        await loadCachedProducts();
       }
-      if (prods.length > 0) setProducts(prods);
-      else await loadCachedProducts();
 
       if (transRes?.ok) {
         const data = await transRes.json();

@@ -43,12 +43,18 @@ import { cn } from '@/lib/utils';
 import { useSession, signOut } from 'next-auth/react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 import BranchSelector from './BranchSelector';
 import { ExperimentalPill } from '@/components/ui/ExperimentalBanner';
 import OrgSwitcher from './OrgSwitcher';
+import {
+  WMS_BRANCH_STORAGE_KEY,
+  WMS_BRANCH_EVENT,
+  appendBranchToHref,
+  getClientBranchId,
+} from '@/lib/branchClient';
 
 type NavItem = {
   label: string;
@@ -117,7 +123,35 @@ export default function Sidebar() {
   const { data: session } = useSession();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [activeBranchId, setActiveBranchId] = useState<string>('');
   const [org, setOrg] = useState<{ name: string; brandingLogo: string; brandingColor: string }>({ name: 'NEXUS WMS', brandingLogo: '/nexus-icon.png', brandingColor: '#2563eb' });
+
+  // Sync active branch from URL -> localStorage -> cookie without useSearchParams (Suspense-safe)
+  useEffect(() => {
+    setActiveBranchId(getClientBranchId());
+  }, [pathname]);
+
+  useEffect(() => {
+    const syncFromEvent = (e: Event) => {
+      const next = (e as CustomEvent<{ branchId?: string }>).detail?.branchId;
+      setActiveBranchId(next || getClientBranchId());
+    };
+    const syncFromStorage = (e: StorageEvent) => {
+      if (e.key === WMS_BRANCH_STORAGE_KEY) {
+        setActiveBranchId(e.newValue || getClientBranchId());
+      }
+    };
+    const syncFromPop = () => setActiveBranchId(getClientBranchId());
+
+    window.addEventListener(WMS_BRANCH_EVENT, syncFromEvent);
+    window.addEventListener('storage', syncFromStorage);
+    window.addEventListener('popstate', syncFromPop);
+    return () => {
+      window.removeEventListener(WMS_BRANCH_EVENT, syncFromEvent);
+      window.removeEventListener('storage', syncFromStorage);
+      window.removeEventListener('popstate', syncFromPop);
+    };
+  }, []);
 
   useEffect(() => {
     const loadOrg = () => fetch('/api/org', { cache: 'no-store' })
@@ -406,7 +440,9 @@ export default function Sidebar() {
                   isHybrid ? 'rounded-xl bg-white/[0.04] border-white/10' : 'rounded bg-surface-panel border-edge/80'
                 )}
               >
-                <BranchSelector />
+                <Suspense fallback={<div className="w-full h-11 rounded-lg bg-[#1b2027] border border-[#30353d] animate-pulse" />}>
+                  <BranchSelector />
+                </Suspense>
               </div>
             </>
           )}
@@ -433,11 +469,12 @@ export default function Sidebar() {
                   {group.items.map((item) => {
                     const Icon = item.icon;
                     const isActive = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(`${item.href}/`));
+                    const targetHref = appendBranchToHref(item.href, activeBranchId);
 
                     return (
                       <Link
                         key={item.href}
-                        href={item.href}
+                        href={targetHref}
                         onClick={closeMobile}
                         title={collapsed ? item.label : undefined}
                         className={cn(
@@ -495,7 +532,7 @@ export default function Sidebar() {
         >
           {!collapsed && (
             <Link
-              href="/barcode/scanner"
+              href={appendBranchToHref('/barcode/scanner', activeBranchId)}
               className={cn(
                 'w-full py-2 px-3 font-mono text-xs font-bold flex items-center justify-center gap-1.5 active:translate-y-px transition-all shadow-sm',
                 isHybrid

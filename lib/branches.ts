@@ -1,6 +1,187 @@
-import { getServiceSupabase } from '@/lib/supabase';
+import { getServiceSupabase, supabase } from '@/lib/supabase';
 import { countResource } from '@/lib/planLimits';
 import { checkAndReserveQuota, releaseQuotaReservation, commitQuotaReservation } from '@/lib/entitlements';
+import { WMS_BRANCH_COOKIE } from '@/lib/branchClient';
+import { fetchAllRows } from '@/lib/data/fetchAll';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface ResolvedBranch {
+    branchCode: string | null;
+    branchUuid: string | null;
+    isDefaultUrt: boolean;
+}
+
+export function readBranchFromRequest(request: Request): string | null {
+    try {
+        const { searchParams } = new URL(request.url);
+        const param = searchParams.get('branchId')?.trim();
+        if (param) return param;
+    } catch {
+        // ignore URL parse error
+    }
+
+    const cookieHeader = request.headers.get('cookie') || '';
+    if (cookieHeader) {
+        for (const part of cookieHeader.split(';')) {
+            const idx = part.indexOf('=');
+            if (idx === -1) continue;
+            if (part.slice(0, idx).trim() === WMS_BRANCH_COOKIE) {
+                try {
+                    const val = decodeURIComponent(part.slice(idx + 1).trim()).trim();
+                    if (val) return val;
+                } catch {
+                    // ignore malformed cookie
+                }
+            }
+        }
+    }
+    return null;
+}
+
+export async function resolveBranchFromRequest(request: Request, orgId: string): Promise<ResolvedBranch> {
+    const raw = readBranchFromRequest(request);
+    if (!raw) {
+        return { branchCode: null, branchUuid: null, isDefaultUrt: false };
+    }
+    if (raw.toUpperCase() === 'ALL') {
+        return { branchCode: 'ALL', branchUuid: null, isDefaultUrt: false };
+    }
+
+    const db = getServiceSupabase();
+    let query = db.from('branches').select('id, code').eq('org_id', orgId);
+    if (UUID_RE.test(raw)) {
+        query = query.eq('id', raw);
+    } else {
+        query = query.ilike('code', raw);
+    }
+    const { data } = await query.maybeSingle();
+    const resolvedCode = String(data?.code || raw).trim().toUpperCase();
+
+    return {
+        branchCode: resolvedCode,
+        branchUuid: data?.id || null,
+        isDefaultUrt: resolvedCode === 'URT',
+    };
+}
+
+export async function getActiveBranchCodes(orgId: string): Promise<string[]> {
+    try {
+        const { data } = await supabase
+            .from('branches')
+            .select('code')
+            .eq('org_id', orgId)
+            .eq('status', 'ACTIVE');
+        const codes = (data || []).map((r: any) => String(r.code || '').trim().toUpperCase()).filter(Boolean);
+        return codes.length > 0 ? codes : BRANCHES.map(b => b.id.toUpperCase());
+    } catch {
+        return BRANCHES.map(b => b.id.toUpperCase());
+    }
+}
+
+function matchesExplicitBranchCode(loc: string, doc: string, code: string): boolean {
+    return (
+        loc.startsWith(`${code}-`) ||
+        loc === code ||
+        doc.includes(`-${code}-`) ||
+        doc.startsWith(`${code}-`) ||
+        doc.endsWith(`-${code}`)
+    );
+}
+
+export function isTxInBranch(
+    tx: { location?: string | null; doc_ref?: string | null },
+    branchCode: string,
+    allBranchCodes: string[],
+): boolean {
+    const code = branchCode.trim().toUpperCase();
+    if (!code || code === 'ALL') return true;
+    const loc = String(tx.location || '').trim().toUpperCase();
+    const doc = String(tx.doc_ref || '').trim().toUpperCase();
+
+    if (matchesExplicitBranchCode(loc, doc, code)) return true;
+    if (code === 'URT') {
+        const otherCodes = allBranchCodes.filter(c => c && c.toUpperCase() !== 'URT');
+        return !otherCodes.some(other => matchesExplicitBranchCode(loc, doc, other.toUpperCase()));
+    }
+    return false;
+}
+
+export interface BranchSkuStock {
+    qty: number;
+    allocated: number;
+    location: string;
+}
+
+export interface BranchStockSnapshot {
+    bySku: Map<string, BranchSkuStock>;
+    binRows: Array<{ sku: string; binCode: string; quantity: number }>;
+}
+
+export async function getBranchStockSnapshot(orgId: string, branchUuid: string): Promise<BranchStockSnapshot> {
+    const db = getServiceSupabase();
+    const [balances, lots] = await Promise.all([
+        fetchAllRows((f, t) =>
+            db
+                .from('inventory_balances')
+                .select('sku, qty_on_hand, qty_allocated, location_code')
+                .eq('org_id', orgId)
+                .eq('branch_id', branchUuid)
+                .range(f, t),
+        ),
+        fetchAllRows((f, t) =>
+            db
+                .from('product_lots')
+                .select('sku, current_qty')
+                .eq('org_id', orgId)
+                .eq('branch_id', branchUuid)
+                .range(f, t),
+        ),
+    ]);
+
+    const bySku = new Map<string, BranchSkuStock>();
+    const binMap = new Map<string, { sku: string; binCode: string; quantity: number }>();
+
+    for (const row of balances || []) {
+        const sku = String(row.sku || '').trim();
+        if (!sku) continue;
+        const qty = Number(row.qty_on_hand || 0);
+        const allocated = Number(row.qty_allocated || 0);
+        const loc = String(row.location_code || '').trim();
+
+        const cur = bySku.get(sku) || { qty: 0, allocated: 0, location: '' };
+        cur.qty += qty;
+        cur.allocated += allocated;
+        if (!cur.location && loc) cur.location = loc;
+        bySku.set(sku, cur);
+
+        if (qty > 0) {
+            const binCode = loc || 'UNASSIGNED';
+            const binKey = `${sku}\u0000${binCode}`;
+            const b = binMap.get(binKey) || { sku, binCode, quantity: 0 };
+            b.quantity += qty;
+            binMap.set(binKey, b);
+        }
+    }
+
+    const lotSums = new Map<string, number>();
+    for (const lot of lots || []) {
+        const sku = String(lot.sku || '').trim();
+        if (!sku) continue;
+        lotSums.set(sku, (lotSums.get(sku) || 0) + Number(lot.current_qty || 0));
+    }
+
+    for (const [sku, lotQty] of lotSums.entries()) {
+        if (!bySku.has(sku)) {
+            bySku.set(sku, { qty: lotQty, allocated: 0, location: '' });
+        }
+    }
+
+    return {
+        bySku,
+        binRows: Array.from(binMap.values()),
+    };
+}
 
 export interface Branch {
     id: string;

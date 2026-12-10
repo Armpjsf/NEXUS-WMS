@@ -3,18 +3,33 @@ import { getServiceSupabase } from '@/lib/supabase';
 import { getCurrentOrgId } from '@/lib/orgContext';
 import { fetchAllRows } from '@/lib/data/fetchAll';
 import { normalizeBinCode } from '@/lib/warehouseLayout';
+import { resolveBranchFromRequest, getBranchStockSnapshot } from '@/lib/branches';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Per-bin stock for the warehouse map: one row per (SKU, bin) with lots summed,
- * read from stock_locations (the multi-bin ledger). Stock is org-wide — products
- * aren't split by branch — so every branch's layout overlays the same rows and
- * picks up the bin codes it contains.
+ * Per-bin stock for the warehouse map: one row per (SKU, bin) with lots summed.
+ * For non-URT branches, reads branch-scoped inventory_balances; for URT/legacy,
+ * reads stock_locations.
  */
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const orgId = await getCurrentOrgId();
+    const branch = await resolveBranchFromRequest(request, orgId);
+
+    if (branch.branchCode && branch.branchCode !== 'ALL' && !branch.isDefaultUrt) {
+      if (!branch.branchUuid) {
+        return NextResponse.json({ success: true, source: 'inventory_balances', rows: [] });
+      }
+      const snapshot = await getBranchStockSnapshot(orgId, branch.branchUuid);
+      const rows = snapshot.binRows.map(r => ({
+        sku: r.sku,
+        binCode: normalizeBinCode(r.binCode) || 'UNASSIGNED',
+        quantity: r.quantity,
+      }));
+      return NextResponse.json({ success: true, source: 'inventory_balances', rows });
+    }
+
     const admin = getServiceSupabase();
 
     const raw = await fetchAllRows<any>((f, t) =>

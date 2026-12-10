@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { listOrders, getOrder, createOrder, updateOrder } from '@/lib/data/orders';
+import { getCurrentOrgId } from '@/lib/orgContext';
+import { resolveBranchFromRequest } from '@/lib/branches';
 import { captureError } from '@/lib/observability';
 import { errorMessage } from '@/lib/errors';
 
@@ -19,7 +21,13 @@ export async function GET(request: Request) {
     const status = searchParams.get('status') || undefined;
     const limitParam = searchParams.get('limit');
     const limit = limitParam ? parseInt(limitParam, 10) : undefined; // no param = all
-    const orders = await listOrders({ status, limit });
+    const orgId = await getCurrentOrgId();
+    const branch = await resolveBranchFromRequest(request, orgId);
+    const orders = await listOrders({
+      status,
+      limit,
+      branchCode: branch.branchCode || undefined,
+    });
     return NextResponse.json({ orders });
   } catch (error) {
     console.error('API orders GET error:', error);
