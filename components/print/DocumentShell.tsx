@@ -62,6 +62,11 @@ interface DocumentShellProps {
   children: ReactNode;
   printLabel?: string;
   issuedSnapshot?: DocumentIssuerSnapshot;
+  /**
+   * Issued document to look up in document_snapshots (CLAUDE.md §6.4). When a
+   * snapshot exists it is rendered instead of the live /api/org profile.
+   */
+  issuedDocument?: { type: 'DELIVERY_NOTE' | 'COD_RECEIPT' | 'PURCHASE_ORDER'; id: string };
   requireLegalProfile?: boolean;
   showBankInfo?: boolean;
 }
@@ -125,11 +130,15 @@ export function DocumentShell({
   children,
   printLabel = 'พิมพ์เอกสาร',
   issuedSnapshot,
+  issuedDocument,
   requireLegalProfile = true,
   showBankInfo,
 }: DocumentShellProps) {
   const [org, setOrg] = useState<OrgState>(DEFAULT_ORG_STATE);
+  const [fetchedSnapshot, setFetchedSnapshot] = useState<DocumentIssuerSnapshot | undefined>(undefined);
   const [loading, setLoading] = useState<boolean>(!issuedSnapshot);
+  const issuedType = issuedDocument?.type;
+  const issuedId = issuedDocument?.id;
 
   useEffect(() => {
     if (issuedSnapshot) {
@@ -137,7 +146,14 @@ export function DocumentShell({
       return;
     }
     let active = true;
-    fetch('/api/org', { cache: 'no-store' })
+    const loadSnapshot = (): Promise<DocumentIssuerSnapshot | undefined> =>
+      issuedType && issuedId
+        ? fetch(`/api/documents/issued-snapshot?type=${encodeURIComponent(issuedType)}&id=${encodeURIComponent(issuedId)}`, { cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : {}))
+            .then((d: { snapshot?: DocumentIssuerSnapshot }) => d.snapshot || undefined)
+            .catch(() => undefined)
+        : Promise.resolve(undefined);
+    const loadLiveOrg = () => fetch('/api/org', { cache: 'no-store' })
       .then((r): Promise<Record<string, any>> => (r.ok ? r.json() : Promise.resolve({})))
       .then((d) => {
         if (!active) return;
@@ -172,41 +188,53 @@ export function DocumentShell({
       .finally(() => {
         if (active) setLoading(false);
       });
+    loadSnapshot().then((frozen) => {
+      if (!active) return;
+      if (frozen) {
+        setFetchedSnapshot(frozen);
+        setLoading(false);
+        return;
+      }
+      loadLiveOrg();
+    });
     return () => { active = false; };
-  }, [issuedSnapshot]);
+  }, [issuedSnapshot, issuedType, issuedId]);
 
-  if (loading && !issuedSnapshot) {
+  // Frozen issuer (prop or looked up). When present, live org data is never mixed in.
+  const snap = issuedSnapshot || fetchedSnapshot;
+
+  if (loading && !snap) {
     return <DocLoading />;
   }
 
-  const effectiveLegalName = issuedSnapshot?.legalName || org.legalName;
-  const effectiveLegalNameEn = issuedSnapshot?.legalNameEn || org.legalNameEn;
-  const effectiveName = issuedSnapshot?.name || org.name;
-  const effectiveTaxId = issuedSnapshot?.taxId || org.taxId;
-  const effectiveBranchCode = issuedSnapshot?.taxBranchCode || org.taxBranchCode;
-  const effectiveAddress = issuedSnapshot?.address || org.address;
-  const effectivePhone = issuedSnapshot?.phone || org.phone;
-  const effectiveEmail = issuedSnapshot?.email || org.email;
-  const effectiveWebsite = issuedSnapshot?.website || org.website;
-  const effectiveLogo = issuedSnapshot?.documentLogo || issuedSnapshot?.brandingLogo || issuedSnapshot?.logoUrl || org.brandingLogo;
-  const brandColor = normalizeHex(issuedSnapshot?.brandingColor || org.brandingColor || '#0ea5e9', '#0ea5e9');
-  const accentColor = normalizeHex(issuedSnapshot?.accentColor || org.accentColor || '#10b981', '#10b981');
+  const effectiveLegalName = snap?.legalName || org.legalName;
+  const effectiveLegalNameEn = snap?.legalNameEn || org.legalNameEn;
+  const effectiveName = snap?.name || org.name;
+  const effectiveTaxId = snap?.taxId || org.taxId;
+  const effectiveBranchCode = snap?.taxBranchCode || org.taxBranchCode;
+  const effectiveAddress = snap?.address || org.address;
+  const effectivePhone = snap?.phone || org.phone;
+  const effectiveEmail = snap?.email || org.email;
+  const effectiveWebsite = snap?.website || org.website;
+  const effectiveLogo = snap?.documentLogo || snap?.brandingLogo || snap?.logoUrl || org.brandingLogo;
+  const brandColor = normalizeHex(snap?.brandingColor || org.brandingColor || '#0ea5e9', '#0ea5e9');
+  const accentColor = normalizeHex(snap?.accentColor || org.accentColor || '#10b981', '#10b981');
   const brandContrast = getContrastTextColor(brandColor);
 
-  const effectiveSignatoryName = issuedSnapshot?.signatoryName || org.signatoryName;
-  const effectiveSignatoryTitle = issuedSnapshot?.signatoryTitle || org.signatoryTitle;
-  const effectiveSignatureUrl = issuedSnapshot?.signatureUrl || org.signatureUrl;
-  const effectiveStampUrl = issuedSnapshot?.stampUrl || org.stampUrl;
-  const effectiveFooterNote = issuedSnapshot?.docFooterNote || org.docFooterNote;
-  const effectiveBankName = issuedSnapshot?.bankName || org.bankName;
-  const effectiveBankAccountNo = issuedSnapshot?.bankAccountNo || org.bankAccountNo;
-  const effectiveBankAccountName = issuedSnapshot?.bankAccountName || org.bankAccountName;
+  const effectiveSignatoryName = snap?.signatoryName || org.signatoryName;
+  const effectiveSignatoryTitle = snap?.signatoryTitle || org.signatoryTitle;
+  const effectiveSignatureUrl = snap?.signatureUrl || org.signatureUrl;
+  const effectiveStampUrl = snap?.stampUrl || org.stampUrl;
+  const effectiveFooterNote = snap?.docFooterNote || org.docFooterNote;
+  const effectiveBankName = snap?.bankName || org.bankName;
+  const effectiveBankAccountNo = snap?.bankAccountNo || org.bankAccountNo;
+  const effectiveBankAccountName = snap?.bankAccountName || org.bankAccountName;
 
   // Ignore legacy "WMS 360" fallback if present.
   const rawBrand = effectiveLegalName || effectiveName || 'NEXUS';
   const brand = !/wms\s*360/i.test(rawBrand) ? rawBrand : 'NEXUS';
 
-  const isSetupMissing = !issuedSnapshot && requireLegalProfile && !org.setupComplete;
+  const isSetupMissing = !snap && requireLegalProfile && !org.setupComplete;
 
   const isFinancialDoc =
     showBankInfo !== undefined
@@ -218,7 +246,7 @@ export function DocumentShell({
   const hasBankInfo = isFinancialDoc && Boolean(effectiveBankName || effectiveBankAccountNo || effectiveBankAccountName);
   const hasSignatory = Boolean(effectiveSignatoryName || effectiveSignatoryTitle || effectiveSignatureUrl || effectiveStampUrl);
 
-  const docDate = issuedSnapshot?.issuedAt ? new Date(issuedSnapshot.issuedAt) : new Date();
+  const docDate = snap?.issuedAt ? new Date(snap.issuedAt) : new Date();
   const docDateFormatted = docDate.toLocaleDateString('th-TH', {
     year: 'numeric',
     month: 'short',

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServiceSupabase } from '@/lib/supabase';
 import { getCurrentOrgId } from '@/lib/orgContext';
 import { requireManagement } from '@/lib/apiAuth';
+import { enforceAllowedBranch, resolveBranchFromRequest } from '@/lib/branches';
 import {
   RackConfig,
   WarehouseLayout,
@@ -81,7 +82,8 @@ async function loadLayout(admin: Admin, orgId: string, branchId: string) {
 export async function GET(req: NextRequest) {
   try {
     const orgId = await getCurrentOrgId();
-    const branchId = new URL(req.url).searchParams.get('branchId') || LEGACY_BRANCH;
+    const branch = await resolveBranchFromRequest(req, orgId);
+    const branchId = (branch.branchCode && branch.branchCode !== 'ALL') ? branch.branchCode : LEGACY_BRANCH;
     const admin = getServiceSupabase();
 
     let { layout, racks } = await loadLayout(admin, orgId, branchId);
@@ -172,7 +174,8 @@ export async function POST(req: NextRequest) {
     const orgId = auth.user.orgId || (await getCurrentOrgId());
 
     const body: Partial<WarehouseLayout> = await req.json();
-    const branchId = String(body.branchId || LEGACY_BRANCH).trim() || LEGACY_BRANCH;
+    const rawBranchId = String(body.branchId || LEGACY_BRANCH).trim() || LEGACY_BRANCH;
+    const branchId = enforceAllowedBranch(rawBranchId, auth.user.allowedBranches) || LEGACY_BRANCH;
     const racks: RackConfig[] = Array.isArray(body.racks) ? body.racks : [];
 
     const problems = validateLayout(racks);

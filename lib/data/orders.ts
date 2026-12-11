@@ -10,6 +10,8 @@ import { toBaseQty } from '@/lib/uom';
 import { fetchAllRows } from '@/lib/data/fetchAll';
 import { nextDocNumber } from '@/lib/docNumber';
 import { AtomicEffectSchemaError } from '@/lib/errors';
+import { buildOrgSnapshot, persistIssuedSnapshot, isSetupRequiredError } from '@/lib/issuedSnapshots';
+import type { DocumentSnapshot } from '@/lib/documentSnapshot';
 
 export type OrderStatus =
   | 'NEW' | 'PICKING' | 'PICKED' | 'PACKED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
@@ -425,6 +427,9 @@ export async function createOrder(input: {
   }
 
   const order = mapOrder(data);
+  if (order && order.status === 'SHIPPED') {
+    await saveDeliveryNoteSnapshot(orgId, order.id, await prepareDeliveryNoteSnapshot(orgId, order), 'system');
+  }
   // A1: reserve stock so two orders can't sell the same units. Off-catalog /
   // cross-dock lines carry no warehouse stock and are skipped inside. Only
   // reserve while the order hasn't already shipped/been pre-picked-out.
@@ -439,6 +444,33 @@ export async function createOrder(input: {
     }
   }
   return order;
+}
+
+// Delivery note = the order's issued document (CLAUDE.md §6.4). Its issuer
+// snapshot is frozen when the order first reaches SHIPPED. Shipping is never
+// blocked by an incomplete company profile (warehouse ops must not stop): the
+// order then ships without a snapshot and the print page shows the
+// "setup required" notice from DocumentShell instead.
+async function prepareDeliveryNoteSnapshot(orgId: string, order: { id: string; orderNo: string }): Promise<DocumentSnapshot | null> {
+  try {
+    return await buildOrgSnapshot({ orgId, documentType: 'DELIVERY_NOTE', documentNo: order.orderNo });
+  } catch (e) {
+    if (isSetupRequiredError(e)) {
+      console.warn(`[orders] ${order.orderNo} shipped WITHOUT issued snapshot: company legal profile incomplete`);
+      return null;
+    }
+    throw e;
+  }
+}
+
+async function saveDeliveryNoteSnapshot(orgId: string, orderId: string, snapshot: DocumentSnapshot | null, issuedBy: string) {
+  if (!snapshot) return;
+  try {
+    await persistIssuedSnapshot({ orgId, documentType: 'DELIVERY_NOTE', documentId: orderId, snapshot, issuedBy });
+  } catch (e) {
+    // The order is already SHIPPED; a snapshot write failure must not undo that.
+    console.error(`[orders] failed to persist delivery-note snapshot for ${orderId}:`, e);
+  }
 }
 
 // Deduct stock + log OUT transactions for every line (called on SHIPPED).
@@ -606,6 +638,8 @@ export async function updateOrder(
 
   // Deduct stock once, when the order first reaches SHIPPED.
   const orgId = await getCurrentOrgId();
+  // Build the issuer snapshot BEFORE stock leaves the warehouse (persisted after the update succeeds).
+  const deliveryNoteSnapshot = movingToShipped ? await prepareDeliveryNoteSnapshot(orgId, current) : null;
   if (movingToShipped) {
     const orderForShip = patch.items ? { ...current, items: patch.items } : current;
     await commitStockOut(orderForShip, orgId);
@@ -651,6 +685,7 @@ export async function updateOrder(
     return null;
   }
   const mapped = mapOrder(data);
+  if (movingToShipped) await saveDeliveryNoteSnapshot(orgId, id, deliveryNoteSnapshot, 'system');
 
   // Hand the shipment to the TMS (ePOD) delivery system when the order reaches SHIPPED
   // or when explicitly requested, and is handled by the company's internal delivery fleet.

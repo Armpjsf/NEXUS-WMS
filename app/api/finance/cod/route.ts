@@ -48,6 +48,9 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: any) {
     console.error('Failed to settle COD orders:', error);
+    if (error?.code === 'SETUP_REQUIRED') {
+      return NextResponse.json({ error: error.message, code: 'SETUP_REQUIRED' }, { status: 400 });
+    }
     return NextResponse.json(
       { error: error.message || 'บันทึกรับเงินนำส่งไม่สำเร็จ' },
       { status: 500 }

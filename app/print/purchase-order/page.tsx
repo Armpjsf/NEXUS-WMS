@@ -27,6 +27,7 @@ function PurchaseOrderDoc() {
 
   return (
     <DocumentShell docType="ใบสั่งซื้อ" docTypeEn="Purchase Order" docNo={po.po_number} printLabel="พิมพ์ใบสั่งซื้อ"
+      issuedDocument={{ type: 'PURCHASE_ORDER', id: String(po.id) }}
       meta={[
         { label: 'วันที่', value: date },
         { label: 'ผู้ขาย', value: po.supplier || '-' },

@@ -137,6 +137,7 @@ function CodReceiptContent() {
       docType="ใบสำคัญรับเงินนำส่ง (คนขับ / COD)"
       docTypeEn="DRIVER CASH REMITTANCE RECEIPT"
       docNo={receiptNo}
+      issuedDocument={firstRec.settlement.receiptNo ? { type: 'COD_RECEIPT', id: firstRec.settlement.receiptNo } : undefined}
       printLabel="พิมพ์ใบสำคัญรับเงิน"
       showBankInfo
       meta={[

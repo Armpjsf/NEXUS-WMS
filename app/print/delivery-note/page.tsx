@@ -7,7 +7,7 @@ import SignatureSlot from '@/components/print/SignatureSlot';
 
 interface Line { sku: string; name: string; qty: number; price?: number; lotNos?: string[]; }
 interface Order {
-  orderNo: string; refNo?: string; branchCode?: string; customerName: string; phone: string; shipAddress: string; status: string;
+  id: string; orderNo: string; refNo?: string; branchCode?: string; customerName: string; phone: string; shipAddress: string; status: string;
   items: Line[]; totalQty: number; totalAmount: number; freightCost?: number; carrier: string; trackingNo: string;
   driverName?: string; vehiclePlate?: string;
   createdAt: string; podNote: string; podSignature: string;
@@ -35,6 +35,7 @@ function DeliveryNote() {
       docType="ใบส่งสินค้า"
       docTypeEn="Delivery Note"
       docNo={order.orderNo}
+      issuedDocument={{ type: 'DELIVERY_NOTE', id: String(order.id) }}
       printLabel="พิมพ์ใบส่ง"
       meta={[
         { label: 'วันที่', value: date },

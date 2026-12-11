@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { getCurrentOrgId } from '@/lib/orgContext';
 import { nextDocNumber } from '@/lib/docNumber';
 import { errorMessage } from '@/lib/errors';
+import { buildOrgSnapshot, persistIssuedSnapshot, isSetupRequiredError } from '@/lib/issuedSnapshots';
 
 export const dynamic = 'force-dynamic';
 
@@ -116,12 +117,40 @@ export async function PATCH(request: Request) {
     if (!(PO_TRANSITIONS[po.status] || []).includes(status)) {
       return NextResponse.json({ error: `เปลี่ยนสถานะจาก ${po.status} เป็น ${status} ไม่ได้` }, { status: 409 });
     }
+    // DRAFT → ORDERED = the PO is issued to the supplier: freeze the issuer profile
+    // (CLAUDE.md §6.4). SETUP_REQUIRED blocks the transition before anything changes.
+    let poSnapshot: Awaited<ReturnType<typeof buildOrgSnapshot>> | null = null;
+    if (status === 'ORDERED') {
+      try {
+        poSnapshot = await buildOrgSnapshot({ orgId, documentType: 'PURCHASE_ORDER', documentNo: po.po_number });
+      } catch (e) {
+        if (isSetupRequiredError(e)) {
+          return NextResponse.json({ error: errorMessage(e), code: 'SETUP_REQUIRED' }, { status: 400 });
+        }
+        throw e;
+      }
+    }
+
     const { data, error } = await supabase.from('purchase_orders')
       .update({ status, updated_at: new Date().toISOString() })
       .eq('org_id', orgId).eq('id', id).select().single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
     const session = await getServerSession(authOptions);
+    if (poSnapshot) {
+      try {
+        await persistIssuedSnapshot({
+          orgId,
+          documentType: 'PURCHASE_ORDER',
+          documentId: String(id),
+          snapshot: poSnapshot,
+          issuedBy: session?.user?.email || session?.user?.name || 'system',
+        });
+      } catch (e) {
+        // The PO is already ORDERED; a snapshot write failure must not report the transition as failed.
+        console.error(`[po] failed to persist issued snapshot for ${po.po_number}:`, e);
+      }
+    }
     const { logAction } = await import('@/lib/auditTrail');
     await logAction({
       userId: session?.user?.id || 'System', userName: session?.user?.name || 'System',

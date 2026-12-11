@@ -1,13 +1,17 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-const ISSUED_STATUSES = new Set([
-  'issued',
-  'approved',
-  'Billed',
-  'Paid',
-  'DELIVERED',
-  'COMPLETED',
-]);
+export const SNAPSHOT_VERSION = 2;
+
+/**
+ * Organization fields frozen into an issued document — the same camelCase names
+ * `DocumentShell`'s `issuedSnapshot` prop (DocumentIssuerSnapshot) renders.
+ */
+export const ORG_SNAPSHOT_FIELDS = [
+  'name', 'legalName', 'legalNameEn', 'taxId', 'taxBranchCode', 'address', 'phone', 'email', 'website',
+  'brandingLogo', 'documentLogo', 'brandingColor', 'accentColor',
+  'signatoryName', 'signatoryTitle', 'signatureUrl', 'stampUrl', 'docFooterNote',
+  'bankName', 'bankAccountNo', 'bankAccountName', 'profileVersion',
+] as const;
 
 export interface SnapshotIssuer {
   legalName: string;
@@ -22,6 +26,13 @@ export interface SnapshotIssuer {
   bankAccountName?: string;
   logoUrl?: string;
   signatoryName?: string;
+  signatoryTitle?: string;
+  signatureUrl?: string;
+  stampUrl?: string;
+  website?: string;
+  brandingColor?: string;
+  accentColor?: string;
+  docFooterNote?: string;
 }
 
 export interface DocumentSnapshot {
@@ -33,6 +44,10 @@ export interface DocumentSnapshot {
   issuedAt: string;
   templateVersion: number;
   issuer: SnapshotIssuer;
+  /** v2: the organization profile (camelCase, ORG_SNAPSHOT_FIELDS) frozen at issue time. */
+  company?: Record<string, string | number>;
+  /** 'issue' = written when issued; 'backfill' = written later from the then-current profile. */
+  snapshotSource?: 'issue' | 'backfill';
   payload: Record<string, unknown>;
   contentHash: string;
 }
@@ -69,6 +84,7 @@ export function createDocumentSnapshot(input: {
   templateVersion?: number;
   payload?: Record<string, unknown>;
   issuedAt?: string;
+  snapshotSource?: 'issue' | 'backfill';
 }): DocumentSnapshot {
   const p = input.issuerProfile;
   const legalName = String(p?.legalName || p?.legal_name || p?.company_name || '').trim();
@@ -95,10 +111,23 @@ export function createDocumentSnapshot(input: {
     bankAccountName: String(p?.bankAccountName || p?.bank_account_name || '').trim(),
     logoUrl: String(p?.documentLogo || p?.brandingLogo || p?.logoUrl || p?.logo_url || '').trim(),
     signatoryName: String(p?.signatoryName || p?.signatory_name || '').trim(),
+    signatoryTitle: String(p?.signatoryTitle || p?.signatory_title || '').trim(),
+    signatureUrl: String(p?.signatureUrl || p?.signature_url || '').trim(),
+    stampUrl: String(p?.stampUrl || p?.stamp_url || '').trim(),
+    website: String(p?.website || '').trim(),
+    brandingColor: String(p?.brandingColor || p?.branding_color || '').trim(),
+    accentColor: String(p?.accentColor || p?.accent_color || '').trim(),
+    docFooterNote: String(p?.docFooterNote || p?.doc_footer_note || '').trim(),
   };
 
+  const company: Record<string, string | number> = {};
+  for (const key of ORG_SNAPSHOT_FIELDS) {
+    const v = p?.[key];
+    if (typeof v === 'string' || typeof v === 'number') company[key] = v;
+  }
+
   const base = {
-    snapshotVersion: 1,
+    snapshotVersion: SNAPSHOT_VERSION,
     tenantId: String(input.tenantId),
     legalEntityId: String(input.legalEntityId || p?.legalEntityId || `le-${input.tenantId}`),
     documentType: String(input.documentType),
@@ -106,6 +135,8 @@ export function createDocumentSnapshot(input: {
     issuedAt: input.issuedAt || new Date().toISOString(),
     templateVersion: Number(input.templateVersion) || 1,
     issuer,
+    company,
+    snapshotSource: input.snapshotSource || 'issue',
     payload: sortKeysCanonical(input.payload || {}) as Record<string, unknown>,
   };
 
@@ -119,16 +150,58 @@ export function createDocumentSnapshot(input: {
   };
 }
 
+/**
+ * A document row that carries an issued snapshot ALWAYS renders the frozen issuer,
+ * whatever its status. Only rows without a snapshot (drafts / legacy) use live data.
+ */
 export function resolveDocumentIssuer<T extends Record<string, any>>(
   documentRow: Record<string, any> | null | undefined,
   liveCompanyProfile: T,
 ): SnapshotIssuer | T {
-  const status = documentRow?.status || documentRow?.Status;
   const snapshot = documentRow?.issued_snapshot || documentRow?.Issued_Snapshot;
-  if (documentRow && ISSUED_STATUSES.has(status) && snapshot) {
+  if (documentRow && snapshot && typeof snapshot === 'object') {
     return (snapshot.issuer || snapshot.company || liveCompanyProfile) as SnapshotIssuer | T;
   }
   return liveCompanyProfile;
+}
+
+/**
+ * Shape a stored snapshot for `<DocumentShell issuedSnapshot>` (DocumentIssuerSnapshot).
+ * v2 snapshots carry `company` 1:1; v1 snapshots are mapped from `issuer`.
+ */
+export function toDocumentShellSnapshot(snapshot: DocumentSnapshot | null | undefined): Record<string, string> | undefined {
+  if (!snapshot || typeof snapshot !== 'object') return undefined;
+  const out: Record<string, string> = {};
+  if (snapshot.company && Object.keys(snapshot.company).length > 0) {
+    for (const [k, v] of Object.entries(snapshot.company)) out[k] = String(v);
+  } else if (snapshot.issuer) {
+    const i = snapshot.issuer;
+    Object.assign(out, {
+      legalName: i.legalName,
+      legalNameEn: i.nameEn || '',
+      taxId: i.taxId,
+      taxBranchCode: i.taxBranchCode || '',
+      address: i.address,
+      phone: i.phone || '',
+      email: i.email || '',
+      website: i.website || '',
+      logoUrl: i.logoUrl || '',
+      brandingColor: i.brandingColor || '',
+      accentColor: i.accentColor || '',
+      signatoryName: i.signatoryName || '',
+      signatoryTitle: i.signatoryTitle || '',
+      signatureUrl: i.signatureUrl || '',
+      stampUrl: i.stampUrl || '',
+      docFooterNote: i.docFooterNote || '',
+      bankName: i.bankName || '',
+      bankAccountNo: i.bankAccountNo || '',
+      bankAccountName: i.bankAccountName || '',
+    });
+  } else {
+    return undefined;
+  }
+  out.issuedAt = snapshot.issuedAt;
+  return out;
 }
 
 export function issuePublicDocumentToken(params: {

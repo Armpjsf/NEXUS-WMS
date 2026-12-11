@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { appendBranchToHref } from '@/lib/branchClient';
-import { isTxInBranch, readBranchFromRequest } from '@/lib/branches';
+import { enforceAllowedBranch, isTxInBranch, readBranchFromRequest } from '@/lib/branches';
 
 describe('branch switching helpers', () => {
   it('appendBranchToHref preserves path, existing query params, and hashes without duplicating branchId', () => {
@@ -43,5 +43,20 @@ describe('branch switching helpers', () => {
 
     expect(isTxInBranch(urtSeedTx, 'URT', branches)).toBe(true);
     expect(isTxInBranch(urtSeedTx, 'CNX', branches)).toBe(false);
+  });
+
+  it('enforceAllowedBranch clamps unauthorized or wildcard requests to the first allowed branch while allowing wildcard users through', () => {
+    expect(enforceAllowedBranch('URT', ['PTE'])).toBe('PTE');
+    expect(enforceAllowedBranch('ALL', ['PTE'])).toBe('PTE');
+    expect(enforceAllowedBranch(null, ['PTE'])).toBe('PTE');
+    expect(enforceAllowedBranch('pte', ['PTE'])).toBe('PTE');
+    expect(enforceAllowedBranch('SKN', ['PTE', 'SKN'])).toBe('SKN');
+    expect(enforceAllowedBranch('URT', ['PTE', 'SKN'])).toBe('PTE');
+
+    expect(enforceAllowedBranch('URT', ['*'])).toBe('URT');
+    expect(enforceAllowedBranch('ALL', ['*'])).toBe('ALL');
+    expect(enforceAllowedBranch('PTE', ['*'])).toBe('PTE');
+    expect(enforceAllowedBranch(null, ['*'])).toBeNull();
+    expect(enforceAllowedBranch('URT', undefined)).toBe('URT');
   });
 });

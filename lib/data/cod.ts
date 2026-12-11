@@ -1,4 +1,6 @@
 import { listOrders, getOrder, updateOrder, OutboundOrder } from './orders';
+import { getCurrentOrgId } from '@/lib/orgContext';
+import { buildOrgSnapshot, persistIssuedSnapshot } from '@/lib/issuedSnapshots';
 
 export interface CodSettlement {
   settled: boolean;
@@ -274,6 +276,16 @@ export async function settleCodOrders(input: {
     throw new Error('ไม่พบข้อมูลออเดอร์ที่เลือก');
   }
 
+  // The REC-… receipt is an issued financial document (CLAUDE.md §6.4): freeze the
+  // issuer profile now. Throws SETUP_REQUIRED before any order is touched.
+  const orgId = await getCurrentOrgId();
+  const receiptSnapshot = await buildOrgSnapshot({
+    orgId,
+    documentType: 'COD_RECEIPT',
+    documentNo: receiptNo,
+    payload: { orderIds: orders.map(o => o.id), settledBy: input.settledBy },
+  });
+
   const totalExpected = orders.reduce(
     (sum, o) => sum + ((Number(o.totalAmount) || 0) + (Number(o.freightCost) || 0)),
     0
@@ -331,6 +343,19 @@ export async function settleCodOrders(input: {
     }
 
     await updateOrder(o.id, patch);
+  }
+
+  try {
+    await persistIssuedSnapshot({
+      orgId,
+      documentType: 'COD_RECEIPT',
+      documentId: receiptNo,
+      snapshot: receiptSnapshot,
+      issuedBy: input.settledBy,
+    });
+  } catch (e) {
+    // Money is already recorded on the orders; never report the settlement as failed.
+    console.error(`[cod] failed to persist receipt snapshot ${receiptNo}:`, e);
   }
 
   return {

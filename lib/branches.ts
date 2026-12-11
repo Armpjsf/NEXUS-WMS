@@ -1,3 +1,5 @@
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/lib/auth';
 import { getServiceSupabase, supabase } from '@/lib/supabase';
 import { countResource } from '@/lib/planLimits';
 import { checkAndReserveQuota, releaseQuotaReservation, commitQuotaReservation } from '@/lib/entitlements';
@@ -39,28 +41,99 @@ export function readBranchFromRequest(request: Request): string | null {
     return null;
 }
 
+/**
+ * Clamp a requested branch code to the user's allowedBranches when restricted.
+ * Unrestricted users (missing/empty allowedBranches or containing '*') keep their request.
+ */
+export function enforceAllowedBranch(
+    requestedCode: string | null | undefined,
+    allowedBranches?: readonly string[] | null,
+): string | null {
+    const normalizedReq = requestedCode ? String(requestedCode).trim().toUpperCase() : null;
+    if (!Array.isArray(allowedBranches) || allowedBranches.length === 0) {
+        return normalizedReq;
+    }
+    const allowed = allowedBranches
+        .map(b => String(b || '').trim().toUpperCase())
+        .filter(Boolean);
+    if (allowed.length === 0 || allowed.includes('*')) {
+        return normalizedReq;
+    }
+    if (!normalizedReq || normalizedReq === 'ALL' || !allowed.includes(normalizedReq)) {
+        return allowed[0];
+    }
+    return normalizedReq;
+}
+
+async function getSessionAllowedBranches(): Promise<string[] | undefined> {
+    try {
+        const session = await getServerSession(authOptions);
+        const user = session?.user as { allowedBranches?: string[] } | undefined;
+        return Array.isArray(user?.allowedBranches) ? user.allowedBranches : undefined;
+    } catch {
+        // Unit tests without a Next.js request context fall back to unrestricted.
+        return undefined;
+    }
+}
+
+async function lookupBranchByCode(orgId: string, code: string): Promise<{ id: string; code: string } | null> {
+    const db = getServiceSupabase();
+    const { data } = await db
+        .from('branches')
+        .select('id, code')
+        .eq('org_id', orgId)
+        .ilike('code', code)
+        .maybeSingle();
+    return data ? { id: String(data.id), code: String(data.code || code).trim().toUpperCase() } : null;
+}
+
 export async function resolveBranchFromRequest(request: Request, orgId: string): Promise<ResolvedBranch> {
     const raw = readBranchFromRequest(request);
-    if (!raw) {
+    const allowedBranches = await getSessionAllowedBranches();
+
+    if (raw && UUID_RE.test(raw)) {
+        const db = getServiceSupabase();
+        const { data } = await db
+            .from('branches')
+            .select('id, code')
+            .eq('org_id', orgId)
+            .eq('id', raw)
+            .maybeSingle();
+
+        const candidateCode = data?.code ? String(data.code).trim().toUpperCase() : raw.trim().toUpperCase();
+        const effectiveCode = enforceAllowedBranch(candidateCode, allowedBranches) || candidateCode;
+
+        if (effectiveCode !== candidateCode) {
+            const clamped = await lookupBranchByCode(orgId, effectiveCode);
+            const resolvedCode = clamped?.code || effectiveCode;
+            return {
+                branchCode: resolvedCode,
+                branchUuid: clamped?.id || null,
+                isDefaultUrt: resolvedCode === 'URT',
+            };
+        }
+
+        return {
+            branchCode: candidateCode,
+            branchUuid: data?.id || null,
+            isDefaultUrt: candidateCode === 'URT',
+        };
+    }
+
+    const effectiveCode = enforceAllowedBranch(raw, allowedBranches);
+    if (!effectiveCode) {
         return { branchCode: null, branchUuid: null, isDefaultUrt: false };
     }
-    if (raw.toUpperCase() === 'ALL') {
+    if (effectiveCode === 'ALL') {
         return { branchCode: 'ALL', branchUuid: null, isDefaultUrt: false };
     }
 
-    const db = getServiceSupabase();
-    let query = db.from('branches').select('id, code').eq('org_id', orgId);
-    if (UUID_RE.test(raw)) {
-        query = query.eq('id', raw);
-    } else {
-        query = query.ilike('code', raw);
-    }
-    const { data } = await query.maybeSingle();
-    const resolvedCode = String(data?.code || raw).trim().toUpperCase();
+    const found = await lookupBranchByCode(orgId, effectiveCode);
+    const resolvedCode = found?.code || effectiveCode;
 
     return {
         branchCode: resolvedCode,
-        branchUuid: data?.id || null,
+        branchUuid: found?.id || null,
         isDefaultUrt: resolvedCode === 'URT',
     };
 }
